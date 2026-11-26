@@ -162,6 +162,7 @@
 		7320BA4C372A4423C5D7EDF1 /* OfficeChess.json in Resources */ = {isa = PBXBuildFile; fileRef = C49D66B8FB242565051CC707 /* OfficeChess.json */; };
 		7441A1CC448183A8E8566D6D /* WindowChrome.swift in Sources */ = {isa = PBXBuildFile; fileRef = 49EB006FB5D21FFC9B93D8CF /* WindowChrome.swift */; };
 		74A37E795FF28E78EB96D297 /* OfficeShower.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D602CBF657553B31FAB243B /* OfficeShower.swift */; };
+		A1B2C3D4E5F60718293A4B5C /* BotMochi.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F60718293A4B5D /* BotMochi.swift */; };
 		74C1314795ED7C8031F8A5D2 /* BotTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B9FB35C647D86FB0641E5DF /* BotTable.swift */; };
 		74E9097DA259542305A63488 /* OfficeLayout.json in Resources */ = {isa = PBXBuildFile; fileRef = 067FC34731494377F242C1EA /* OfficeLayout.json */; };
 		760C01FC11CEF4A015B1A471 /* Office2DLayoutEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB41DF62FCDF8F7E535B132E /* Office2DLayoutEngine.swift */; };
@@ -526,6 +527,7 @@
 		78B9A61DC67EED25FD44126E /* CodeOSRemovalDialog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeOSRemovalDialog.swift; sourceTree = "<group>"; };
 		78C11E2375D0EEFC17C10123 /* CodeOSQuotaCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeOSQuotaCoordinator.swift; sourceTree = "<group>"; };
 		7A561D763A0E7B6F2E944330 /* CodeOSKeys.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CodeOSKeys.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F60718293A4B5D /* BotMochi.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotMochi.swift; sourceTree = "<group>"; };
 		7B9FB35C647D86FB0641E5DF /* BotTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BotTable.swift; sourceTree = "<group>"; };
 		7D602CBF657553B31FAB243B /* OfficeShower.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeShower.swift; sourceTree = "<group>"; };
 		7D7300E96F8042DDBECBD473 /* OfficeDetail.metal */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = OfficeDetail.metal; sourceTree = "<group>"; };
@@ -1005,6 +1007,7 @@
 				EE20CBCE09336DFA3CA28709 /* BatterySaver.swift */,
 				78095267D1A98E2DF76AD758 /* BotCanvas.swift */,
 				A72B6A361E6A5F241AE366A9 /* BotModeView.swift */,
+				A1B2C3D4E5F60718293A4B5D /* BotMochi.swift */,
 				7B9FB35C647D86FB0641E5DF /* BotTable.swift */,
 				5019EA3818C709E8D20043A4 /* BrowserPicker.swift */,
 				E1DA779938E07CE10645928A /* ChatCommandViews.swift */,
@@ -1427,6 +1430,7 @@
 				5D953693E66E01A72D9DB935 /* BatterySaver.swift in Sources */,
 				FF339C97A3304DE38995F6B2 /* BotCanvas.swift in Sources */,
 				D943E8A182C0DC73F433DE78 /* BotModeView.swift in Sources */,
+				A1B2C3D4E5F60718293A4B5C /* BotMochi.swift in Sources */,
 				74C1314795ED7C8031F8A5D2 /* BotTable.swift in Sources */,
 				FDA0C86DE21F32B305B5F8F8 /* BrowserPicker.swift in Sources */,
 				D9BC01980D4186E943774370 /* ChatCommandViews.swift in Sources */,

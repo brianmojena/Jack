@@ -22,6 +22,8 @@ struct BotTopBar: View {
 
     var body: some View {
         HStack(spacing: 10) {
+            // Room for the traffic lights (WindowChrome centers them in the 38-point strip; full screen draws them on hover over this gap).
+            Color.clear.frame(width: 78 - 16 + 6, height: 1)
             logo
             HStack(spacing: 6) {
                 ForEach(BotTab.allCases, id: \.self) { item in
@@ -44,7 +46,7 @@ struct BotTopBar: View {
             Button { confirmStop = true } label: { Label("Detener todo", systemImage: "stop.fill").labelStyle(.titleAndIcon) }
                 .disabled(orchestrator.activeSession == nil).buttonStyle(BCButtonStyle(prominent: true))
         }
-        .padding(.horizontal, 16).padding(.top, 12).frame(height: 56)
+        .padding(.horizontal, 16).frame(height: JackMetrics.stripHeight)
         .confirmationDialog("¿Detener a todos los bots?", isPresented: $confirmStop) {
             Button("Detener todo", role: .destructive) { orchestrator.stopAll() }
         } message: { Text("Para a Jack y a sus bots hijos y termina la sesión. Lo que ya hicieron se queda como está.") }
@@ -58,7 +60,7 @@ struct BotTopBar: View {
             Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 2).frame(width: 22, height: 22)
             Circle().fill(Color.white).frame(width: 7, height: 7).offset(x: 6, y: -6)
         }
-        .frame(width: 34, height: 34).accessibilityLabel("Jack Bot")
+        .frame(width: 30, height: 30).accessibilityLabel("Jack Bot")
     }
 
     private var sessionChip: some View {
@@ -217,10 +219,10 @@ private struct CanvasInput: NSViewRepresentable {
 
 /// Approximate node sizes, for placing the nodes and fitting them on screen. (Outside the generic view: static values.)
 private enum BotNodeSize {
-    static let jack = CGSize(width: 300, height: 360)
+    static let jack = CGSize(width: 300, height: 420)
     static let proposal = CGSize(width: 330, height: 330)
     static let proposalEmpty = CGSize(width: 330, height: 150)
-    static let child = CGSize(width: 250, height: 190)
+    static let child = CGSize(width: 280, height: 330)
     static let report = CGSize(width: 380, height: 400)
 }
 
@@ -264,7 +266,7 @@ struct BotTableView<Chat: View>: View {
         case "report": return CGPoint(x: 1190, y: 120)
         default:
             let index = team.firstIndex { $0.id.uuidString == id } ?? 0
-            return CGPoint(x: 850, y: 20 + CGFloat(index) * 215)
+            return CGPoint(x: 850, y: 20 + CGFloat(index) * 355)
         }
     }
     private func origin(_ id: String) -> CGPoint { model.positions[id] ?? defaultOrigin(id) }
@@ -395,35 +397,57 @@ struct BotTableView<Chat: View>: View {
 
     // MARK: Nodes
 
-    private func jackNode(_ agent: BotAgent) -> some View {
+    /// What Jack's mochi feels and says, from the real state: the proposal, the conversation, the team's reports.
+    private func jackMood(_ agent: BotAgent) -> (BotMochiMood, String?) {
+        let conversation = agent.conversationID.flatMap { id in store.conversations.first { $0.id == id } }
+        let last = conversation?.messages.last
         let working = agent.conversationID.map { store.statuses[$0]?.isActive == true } ?? false
+        func line(_ text: String) -> String? {
+            let first = text.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+            return first.isEmpty ? nil : String(first.prefix(70))
+        }
+        if pending != nil { return (.proposing, "Te propongo un equipo") }
+        if working {
+            let user = last?.role == "user"
+            return (user ? .thinking : .working, line(last.map { $0.role == "tool" && !$0.detail.isEmpty ? $0.detail : $0.text } ?? ""))
+        }
+        if let s = session, !team.isEmpty, team.allSatisfy({ s.reports[$0.id] != nil }) { return (.done, "Todos han informado") }
+        if last?.role == "user" { return (.listening, line(last?.text ?? "")) }
+        return (session == nil && conversation == nil ? .sleeping : .idle, nil)
+    }
+
+    /// Jack as a mochi that is still an editor node: dragging it moves it, and the cables leave from its ports.
+    private func jackNode(_ agent: BotAgent) -> some View {
         let waiting = agent.conversationID.map { (store.approvals[$0] ?? []).count } ?? 0
         let d = nodeDrag("jack")
-        let pill: (String, Color)? = autonomous ? ("AUTÓNOMO", BC.pink) : waiting > 0 ? ("ESPERANDO APROBACIÓN", BC.yellow) : working ? ("TRABAJANDO", BC.green) : nil
-        return BCNode(title: "Jack · principal", dot: working ? BC.green : .white, width: BotNodeSize.jack.width, pill: pill,
-                      accent: autonomous ? BC.pink : working ? BC.green : nil, onDrag: d.drag, onDragEnd: d.end) {
-            VStack(alignment: .leading, spacing: 0) {
+        let (mood, dream) = jackMood(agent)
+        return ZStack(alignment: .top) {
+            VStack(spacing: 0) {
                 BCPort(label: "equipo", color: BC.green, side: .output)
                 BCPort(label: "propuesta", color: BC.yellow, side: .output)
-                fieldLabel("Proveedor")
+            }
+            .padding(.top, BCLayout.portY(0) - 11).padding(.horizontal, 12)
+            VStack(spacing: 8) {
+                BotMochi(mood: mood, dream: dream, size: 150)
+                if waiting > 0 || autonomous {
+                    BCStatusPill(text: autonomous ? "AUTÓNOMO" : "ESPERANDO APROBACIÓN", color: autonomous ? BC.pink : BC.yellow)
+                }
                 Button { providerPopover.toggle() } label: {
-                    HStack {
-                        Text(providerLabel(agent)).font(BC.sf(12)).foregroundStyle(BC.text).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(BC.dim)
+                    HStack(spacing: 4) {
+                        Text(providerLabel(agent)).font(BC.sf(11)).foregroundStyle(BC.dim).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(BC.dim)
                     }
-                    .padding(.horizontal, 10).padding(.vertical, 8)
-                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(BC.field))
-                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 8).padding(.vertical, 4).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .popover(isPresented: $providerPopover, arrowEdge: .bottom) { providerPicker(agent) }
-                fieldLabel("Instrucciones")
-                InstructionsField(agent: agent, bots: bots, store: store)
-                Text("~/" + URL(fileURLWithPath: agent.projectPath).lastPathComponent).font(BC.sf(10)).foregroundStyle(BC.faint).padding(.top, 8).lineLimit(1)
+                InstructionsField(agent: agent, bots: bots, store: store).padding(.horizontal, 16)
             }
+            .padding(.top, 110)
         }
+        .frame(width: BotNodeSize.jack.width, height: BotNodeSize.jack.height, alignment: .top)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named(BCNode<EmptyView>.canvasSpace)).onChanged(d.drag).onEnded { _ in d.end() })
     }
 
     private var proposalNode: some View {
@@ -498,6 +522,7 @@ struct BotTableView<Chat: View>: View {
                 }
                 fieldRow("Proveedor", providerLabel(agent))
                 fieldRow("Mensajes", "\(used)/\(orchestrator.policy.maxMessagesPerChild)")
+                activityFeed(agent, expanded: isSelected, working: state?.text == "TRABAJANDO")
                 HStack(spacing: 6) {
                     Button("Abrir") { openConversation(agent) }
                     Button("Detener") { orchestrator.stop(child: agent.id) }.disabled(orchestrator.session?.children[agent.id] != .working)
@@ -506,6 +531,49 @@ struct BotTableView<Chat: View>: View {
                 .padding(.top, 8)
             }
         }
+    }
+
+    /// What the child is doing, read from its own conversation, so the work is visible on the table itself.
+    /// Selecting the node shows more of its history in place.
+    private func activityFeed(_ agent: BotAgent, expanded: Bool, working: Bool) -> some View {
+        let messages = agent.conversationID.flatMap { id in store.conversations.first { $0.id == id }?.messages } ?? []
+        let lines: [(id: String, symbol: String, text: String)] = messages.suffix(expanded ? 30 : 5).compactMap { m in
+            let raw = m.role == "tool" && !m.detail.isEmpty ? "\(m.text) · \(m.detail)" : m.text
+            let line = raw.split(whereSeparator: \.isNewline).first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+            guard !line.isEmpty else { return nil }
+            let symbol = m.role == "tool" ? "wrench.and.screwdriver" : m.role == "user" ? "arrow.right" : "text.bubble"
+            return (m.id, symbol, String(line.prefix(120)))
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if working { ProgressView().controlSize(.mini) }
+                Text(working ? "Trabajando ahora" : "Actividad").font(BC.sf(10.5)).foregroundStyle(working ? BC.green : BC.dim)
+                Spacer()
+                if !lines.isEmpty { Text(expanded ? "Pulsa otro nodo para plegar" : "Pulsa para ver más").font(BC.sf(9.5)).foregroundStyle(BC.faint) }
+            }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 3) {
+                        if lines.isEmpty { Text("Aún sin actividad.").font(BC.sf(11)).foregroundStyle(BC.faint) }
+                        ForEach(lines, id: \.id) { line in
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Image(systemName: line.symbol).font(.system(size: 8.5)).foregroundStyle(BC.faint).frame(width: 12)
+                                Text(line.text).font(BC.mono(10)).foregroundStyle(BC.text).lineLimit(expanded ? 3 : 1)
+                            }
+                            .id(line.id)
+                        }
+                    }
+                    .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(height: expanded ? 220 : 96)
+                .onChange(of: lines.last?.id) { _, last in if let last { proxy.scrollTo(last, anchor: .bottom) } }
+                .onAppear { if let last = lines.last?.id { proxy.scrollTo(last, anchor: .bottom) } }
+            }
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(BC.field))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color.white.opacity(0.06), lineWidth: 1))
+        }
+        .padding(.top, 10)
+        .accessibilityElement(children: .combine).accessibilityLabel("Actividad de \(agent.name)")
     }
 
     private var reportNode: some View {
