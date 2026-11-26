@@ -31,8 +31,12 @@ public struct BotChildSpec: Equatable, Sendable {
     public var task: String
     /// `claude`, `codex`, `opencode`, `antigravity` or `qoder`. Empty uses the principal's own.
     public var provider: String
-    public init(name: String, instructions: String, task: String, provider: String = "") {
+    /// Optional SSH destination (a host the user already uses) and absolute folder on it.
+    public var sshDestination: String
+    public var sshPath: String
+    public init(name: String, instructions: String, task: String, provider: String = "", sshDestination: String = "", sshPath: String = "") {
         self.name = name; self.instructions = instructions; self.task = task; self.provider = provider
+        self.sshDestination = sshDestination; self.sshPath = sshPath
     }
 }
 
@@ -42,6 +46,8 @@ public struct BotProposedChild: Equatable, Sendable {
     public var task: String
     public var provider: BotProviderChoice
     public var providerLabel: String
+    /// Where it will work when it is not this Mac; the host is also part of `providerLabel`, which the table shows.
+    public var remote: ChatRemoteEndpoint? = nil
 }
 
 public struct BotProposal: Identifiable, Equatable, Sendable {
@@ -147,6 +153,20 @@ public enum BotRunModes {
     @Published public private(set) var proposals: [BotProposal] = []
     public var policy = BotOrchestrationPolicy.standard
     public var now: () -> Date = Date.init
+    /// `Host` aliases of ~/.ssh/config; tests replace it.
+    public var sshConfigHosts: () -> [String] = BotOrchestrator.readSSHConfigHosts
+    static func readSSHConfigHosts() -> [String] {
+        guard let text = try? String(contentsOfFile: NSHomeDirectory() + "/.ssh/config", encoding: .utf8) else { return [] }
+        return text.components(separatedBy: .newlines).flatMap { line -> [String] in
+            let words = line.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "=" }).map(String.init)
+            guard words.first?.lowercased() == "host" else { return [] }
+            return words.dropFirst().filter { !$0.contains(where: { "*?!".contains($0) }) }
+        }
+    }
+    /// Computers the user already set up: other agents, remote chats and ~/.ssh/config. Jack cannot invent one.
+    func knownSSHDestinations() -> Set<String> {
+        Set(bots.agents.compactMap { $0.remote?.displayName } + store.conversations.compactMap { $0.remote?.displayName } + sshConfigHosts())
+    }
     /// The command-line engines found the last time the table scanned. Empty until the first scan.
     @Published public private(set) var cliStatuses: [CLIProviderStatus] = []
     @Published public private(set) var scanning = false
@@ -303,8 +323,24 @@ public enum BotRunModes {
             switch resolveProvider(spec.provider, fallback: caller) {
             case .failure(let error): return .failure(error)
             case .success(let (choice, label)):
+                var remote: ChatRemoteEndpoint?
+                var shown = label
+                let host = spec.sshDestination.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !host.isEmpty {
+                    let path = spec.sshPath.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard knownSSHDestinations().contains(host), !host.hasPrefix("-"), !host.contains(where: \.isWhitespace) else {
+                        return .failure(.init("«\(host)» is not a computer the user has configured (other agents, remote chats or ~/.ssh/config). Ask the user to add it first."))
+                    }
+                    guard path.isEmpty || (path.hasPrefix("/") && !path.contains("\n")) else { return .failure(.init("The remote folder of «\(name)» must be an absolute path.")) }
+                    guard case .cli(.claude) = choice else { return .failure(.init("«\(name)»: only Claude Code can work over SSH in Jack.")) }
+                    // The known port, if an agent or chat already uses this host with one.
+                    let port = bots.agents.compactMap(\.remote).first { $0.displayName == host }?.sshPort
+                        ?? store.conversations.compactMap(\.remote).first { $0.displayName == host }?.sshPort
+                    remote = ChatRemoteEndpoint(destination: host, sshPort: port, remotePath: path.isEmpty ? nil : path)
+                    shown += " · SSH \(host)" + (path.isEmpty ? "" : ":\(path)")
+                }
                 children.append(BotProposedChild(name: name, instructions: String(spec.instructions.trimmingCharacters(in: .whitespacesAndNewlines).prefix(2_000)),
-                                                 task: task, provider: choice, providerLabel: label))
+                                                 task: task, provider: choice, providerLabel: shown, remote: remote))
             }
         }
         let proposal = BotProposal(id: UUID(), principalID: caller.id, rationale: String(rationale.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1_000)),
@@ -371,6 +407,7 @@ public enum BotRunModes {
             var agent = BotAgent(name: spec.name, instructions: Self.childInstructions(spec.instructions, parent: principal.name),
                                  projectPath: principal.projectPath, provider: principal.provider, model: principal.model, parentID: principal.id)
             apply(spec.provider, to: &agent)
+            agent.remote = spec.remote
             bots.upsert(agent)
             if let conversation = store.botConversation(for: agent) {
                 // The child inherits Jack's permission mode when its engine offers it; otherwise its own default.
@@ -388,7 +425,8 @@ public enum BotRunModes {
         self.session = session
         for (agent, spec) in zip(created, proposal.children) {
             let origin = proposal.auto ? "en el modo autónomo que el usuario activó" : "y aprobada por el usuario"
-            let note = "Tarea asignada por «\(principal.name)» \(origin):\n\(spec.task)\n\nCuando termines, informa con la herramienta bot_report."
+            let where_ = spec.remote.map { "\nTrabajas por SSH en \($0.displayName)" + ($0.remotePath.map { ", carpeta \($0)" } ?? "") + "." } ?? ""
+            let note = "Tarea asignada por «\(principal.name)» \(origin):\n\(spec.task)\(where_)\n\nCuando termines, informa con la herramienta bot_report."
             if case .failure(let error) = store.sendToBotAgent(note, agent: agent) { store.errorMessage = "No se pudo avisar a \(agent.name): \(error.message)" }
         }
         let names = created.map(\.name).joined(separator: ", ")
@@ -500,6 +538,10 @@ extension AgentBridge {
                     "instructions": ["type": "string", "description": "Who the bot is and how it works."],
                     "task": ["type": "string", "description": "What it must do now. The user reads this text before approving."],
                     "provider": ["type": "string", "description": "Optional: claude, codex, opencode, antigravity or qoder (only if installed). Defaults to yours."],
+                    "ssh": ["type": "object", "description": "Optional: make this bot work on another computer over SSH (Claude Code only). Only computers the user already uses or has in ~/.ssh/config are accepted; the user sees the host before approving.", "properties": [
+                        "destination": ["type": "string", "description": "user@host, IP or ~/.ssh/config alias."],
+                        "path": ["type": "string", "description": "Absolute project folder on that computer."],
+                    ]],
                 ],
                 "required": ["name", "task"],
             ] as [String: Any]],
@@ -527,7 +569,9 @@ extension AgentBridge {
         case "bot_propose_team":
             let rawBots = arguments["bots"] as? [[String: Any]] ?? []
             let specs = rawBots.map { BotChildSpec(name: $0["name"] as? String ?? "", instructions: $0["instructions"] as? String ?? "",
-                                                   task: $0["task"] as? String ?? "", provider: $0["provider"] as? String ?? "") }
+                                                   task: $0["task"] as? String ?? "", provider: $0["provider"] as? String ?? "",
+                                                   sshDestination: ($0["ssh"] as? [String: Any])?["destination"] as? String ?? "",
+                                                   sshPath: ($0["ssh"] as? [String: Any])?["path"] as? String ?? "") }
             switch orchestrator.propose(from: me, rationale: arguments["rationale"] as? String ?? "", specs: specs) {
             case .success(let proposal):
                 let names = proposal.children.map { "\($0.name) (\($0.providerLabel))" }.joined(separator: ", ")

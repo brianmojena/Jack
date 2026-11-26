@@ -17,10 +17,13 @@ public struct BotAgent: Identifiable, Codable, Equatable, Sendable {
     public var isPrincipal: Bool? = nil
     /// Set on agents the principal created (with the user's approval): who made them.
     public var parentID: UUID? = nil
+    /// Works on another computer over SSH (Claude Code only). Nil: on this Mac. Old saved agents decode without it.
+    public var remote: ChatRemoteEndpoint? = nil
 
     public init(id: UUID = UUID(), name: String, instructions: String = "", projectPath: String, provider: ChatProvider,
                 model: String = "", conversationID: UUID? = nil, allowScripts: Bool = false,
-                isPrincipal: Bool? = nil, parentID: UUID? = nil) {
+                isPrincipal: Bool? = nil, parentID: UUID? = nil, remote: ChatRemoteEndpoint? = nil) {
+        self.remote = remote
         self.id = id; self.name = name; self.instructions = instructions; self.projectPath = projectPath; self.provider = provider
         self.model = model; self.conversationID = conversationID; self.allowScripts = allowScripts
         self.isPrincipal = isPrincipal; self.parentID = parentID

@@ -343,8 +343,58 @@ private struct BotAgentEditor: View {
     @State private var openCode: [OpenCodeProviderModels] = []
     @State private var openCodeState: LoadState = .idle
     private enum LoadState: Equatable { case idle, loading, ready, failed(String) }
+    @State private var useSSH = false
+    @State private var sshDestination = ""
+    @State private var sshPort = ""
+    @State private var sshPath = ""
+    @State private var sshTest: String?
+    @State private var testing = false
 
-    private var valid: Bool { !agent.name.trimmingCharacters(in: .whitespaces).isEmpty && agent.projectPath.hasPrefix("/") }
+    private var valid: Bool {
+        !agent.name.trimmingCharacters(in: .whitespaces).isEmpty && agent.projectPath.hasPrefix("/")
+            && (!useSSH || (!sshDestination.trimmingCharacters(in: .whitespaces).isEmpty && agent.provider == .claude))
+    }
+    private var sshPortValue: Int? { Int(sshPort.trimmingCharacters(in: .whitespaces)).flatMap { (1...65535).contains($0) ? $0 : nil } }
+
+    private var computerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("", selection: $useSSH) { Text("Este Mac").tag(false); Text("SSH").tag(true) }.pickerStyle(.segmented).labelsHidden()
+            if useSSH {
+                TextField("usuario@host, IP o alias de ~/.ssh/config", text: $sshDestination).bcField()
+                HStack(spacing: 8) {
+                    TextField("Puerto (opcional)", text: $sshPort).bcField().frame(width: 140)
+                    TextField("/carpeta/remota (opcional)", text: $sshPath).bcField()
+                }
+                HStack(spacing: 8) {
+                    Button(testing ? "Probando…" : "Probar conexión") { testConnection() }
+                        .disabled(testing || sshDestination.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if let sshTest { Text(sshTest).font(BC.sf(10)).foregroundStyle(BC.faint).lineLimit(3) }
+                }
+                Text(agent.provider == .claude ? "Usa el ssh del sistema y tu agente de claves; Jack no guarda contraseñas. La carpeta de arriba sigue siendo la de este Mac."
+                                               : "Solo Claude Code puede trabajar por SSH en Jack: cambia de motor o elige Este Mac.")
+                    .font(BC.sf(10)).foregroundStyle(agent.provider == .claude ? BC.faint : BC.red)
+            }
+        }
+    }
+
+    private func testConnection() {
+        let host = sshDestination.trimmingCharacters(in: .whitespaces), port = sshPortValue
+        let path = sshPath.trimmingCharacters(in: .whitespaces)
+        guard !host.hasPrefix("-") else { sshTest = "Destino no válido."; return }
+        testing = true; sshTest = nil
+        Task {
+            do {
+                if path.hasPrefix("/") {
+                    let found = try await RemoteProjects.filterExisting(destination: host, sshPort: port, paths: [path])
+                    sshTest = found.isEmpty ? "Conecta, pero la carpeta \(path) no existe." : "Conexión correcta y la carpeta existe."
+                } else {
+                    _ = try await SSHTransport.run(destination: host, sshPort: port, remoteCommand: "true", timeout: 20)
+                    sshTest = "Conexión correcta."
+                }
+            } catch { sshTest = error.localizedDescription }
+            testing = false
+        }
+    }
 
     /// Default first, then what the engine knows. OpenCode's come from its own server, grouped by provider.
     private var models: [(id: String, title: String)] {
@@ -374,11 +424,12 @@ private struct BotAgentEditor: View {
                             .menuStyle(.button).buttonStyle(BCButtonStyle()).fixedSize()
                         }
                     }
-                    section("05", "INSTRUCCIONES") {
+                    section("05", "ORDENADOR") { computerSection }
+                    section("06", "INSTRUCCIONES") {
                         TextEditor(text: $agent.instructions).bcEditor(height: 110)
                         Text("Acompañan a cada mensaje del agente. Su conversación es siempre la misma.").font(BC.sf(10)).foregroundStyle(BC.faint)
                     }
-                    section("06", "SCRIPTS") {
+                    section("07", "SCRIPTS") {
                         Toggle("Permitir scripts locales (API y jack-bot)", isOn: $agent.allowScripts)
                         if agent.allowScripts {
                             Text("Un script de este Mac con el token de Jack puede escribirle hasta \(BotAPI.runsPerHour) veces por hora. Úsalo solo con scripts de confianza.")
@@ -398,12 +449,18 @@ private struct BotAgentEditor: View {
                 Button("Guardar") {
                     var saved = agent
                     saved.name = saved.name.trimmingCharacters(in: .whitespaces)
+                    let path = sshPath.trimmingCharacters(in: .whitespaces)
+                    saved.remote = useSSH ? ChatRemoteEndpoint(destination: sshDestination.trimmingCharacters(in: .whitespaces), sshPort: sshPortValue,
+                                                               remotePath: path.hasPrefix("/") ? path : nil) : nil
                     onSave(saved)
                 }
                 .buttonStyle(BCButtonStyle(prominent: true)).keyboardShortcut(.defaultAction).disabled(!valid)
             }
         }
         .onAppear {
+            if let remote = agent.remote {
+                useSSH = true; sshDestination = remote.destination; sshPort = remote.sshPort.map(String.init) ?? ""; sshPath = remote.remotePath ?? ""
+            }
             if agent.provider == .opencode { loadOpenCode() }
             Task.detached {
                 let found = Dictionary(uniqueKeysWithValues: ChatProvider.allCases.map { ($0, $0.isBuiltIn || ExecutableResolver.resolve($0.executableName) != nil) })

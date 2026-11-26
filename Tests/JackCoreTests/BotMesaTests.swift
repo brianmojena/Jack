@@ -201,6 +201,36 @@ import XCTest
         guard case .failure = orchestrator.propose(from: jack, rationale: "x", specs: []) else { return XCTFail("empty") }
     }
 
+    func testRemoteChildrenOnlyOnKnownHostsAndShowTheHost() throws {
+        orchestrator.sshConfigHosts = { ["build-mac"] }
+        _ = orchestrator.ask("hazlo", principal: jack)
+        func remote(_ host: String, provider: String = "", path: String = "/srv/app") -> BotChildSpec {
+            BotChildSpec(name: "Ana", instructions: "", task: "x", provider: provider, sshDestination: host, sshPath: path)
+        }
+        guard case .failure = orchestrator.propose(from: jack, rationale: "x", specs: [remote("evil@10.0.0.9")]) else { return XCTFail("unknown host") }
+        guard case .failure = orchestrator.propose(from: jack, rationale: "x", specs: [remote("build-mac", provider: "codex")]) else { return XCTFail("codex has no SSH") }
+        guard case .failure = orchestrator.propose(from: jack, rationale: "x", specs: [remote("build-mac", path: "relative")]) else { return XCTFail("relative path") }
+        let proposal = try XCTUnwrap(try? orchestrator.propose(from: jack, rationale: "x", specs: [remote("build-mac")]).get())
+        XCTAssertTrue(proposal.children[0].providerLabel.contains("build-mac"), "the table shows the host before approving")
+        let agent = try XCTUnwrap(try? orchestrator.approve(proposal.id).get().first)
+        XCTAssertEqual(agent.remote?.destination, "build-mac")
+        let conversation = try XCTUnwrap(store.conversations.first { $0.botAgentID == agent.id })
+        XCTAssertEqual(conversation.remote?.remotePath, "/srv/app")
+    }
+
+    func testRemoteAgentWithAnEngineWithoutSSHFailsLoudly() {
+        let agent = BotAgent(name: "R", projectPath: NSTemporaryDirectory(), provider: .codex, remote: ChatRemoteEndpoint(destination: "host"))
+        XCTAssertNil(store.botConversation(for: agent))
+        XCTAssertNotNil(store.errorMessage)
+    }
+
+    func testAgentsSavedWithoutRemoteStillDecode() throws {
+        let data = try JSONEncoder().encode(BotAgent(name: "A", projectPath: "/x", provider: .claude))
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any]); json["remote"] = nil
+        let old = try JSONDecoder().decode(BotAgent.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(old.remote)
+    }
+
     func testMessagesFollowTheTreeOnly() throws {
         _ = orchestrator.ask("hazlo", principal: jack)
         let kids = try approve(["Ana", "Beto"])

@@ -124,7 +124,7 @@ public extension ChatConversation {
 /// A reverse tunnel lets the remote agent reach Jack's delegation tools.
 /// Without `remotePath` Jack discovers the remote projects itself, like it
 /// does locally, from what the user asks about.
-public struct ChatRemoteEndpoint: Codable, Equatable {
+public struct ChatRemoteEndpoint: Codable, Equatable, Sendable {
     /// SSH destination: `user@host`, an IP or a `~/.ssh/config` alias.
     public var destination: String
     /// SSH port; nil uses the default (22).

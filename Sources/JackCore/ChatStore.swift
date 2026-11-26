@@ -240,9 +240,15 @@ enum AntigravityTerminalError: LocalizedError {
     /// `applyEngine` moves an existing conversation to the agent's current engine and model: used when the user edits the agent.
     @discardableResult
     public func botConversation(for agent: BotAgent, applyEngine: Bool = false) -> UUID? {
+        let remote = agent.remote.flatMap { $0.isValid ? $0 : nil }
+        // Only Claude Code runs over SSH in Jack: say so instead of silently working on this Mac.
+        if remote != nil, agent.provider != .claude {
+            errorMessage = "«\(agent.name)» usa \(agent.provider.title), que no admite trabajar por SSH en Jack. Usa Claude Code o vuelve a Este Mac."
+            return nil
+        }
         var id = agent.conversationID.flatMap { known in conversations.contains { $0.id == known } ? known : nil }
         if id == nil { id = create(projectPath: agent.projectPath, provider: agent.provider, model: agent.model.isEmpty ? nil : agent.model,
-                                   title: agent.name, select: false) }
+                                   title: agent.name, select: false, remote: remote) }
         guard let id, let index = conversations.firstIndex(where: { $0.id == id }) else { return nil }
         let model = agent.model.isEmpty ? agent.provider.defaultModel : agent.model
         if applyEngine, conversations[index].provider != agent.provider || conversations[index].model != model {
@@ -256,6 +262,10 @@ enum AntigravityTerminalError: LocalizedError {
                 conversations[index].model = model
                 conversations[index].effort = Self.clamp(conversations[index].effort, to: supportedEfforts(provider: agent.provider, model: model))
             }
+        }
+        if applyEngine, conversations[index].remote != remote {
+            if isBusy(id) { errorMessage = "«\(agent.name)» está trabajando: el cambio de ordenador se aplicará si lo editas cuando termine." }
+            else { conversations[index].remote = remote; conversations[index].sessionID = nil }
         }
         conversations[index].botAgentID = agent.id
         var context = conversations[index].jackContext ?? JackContextSettings()
