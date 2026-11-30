@@ -10,100 +10,142 @@
 
             <ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
-                    <SolidColorBrush x:Key="JackCanvasBrush" Color="#0B0D14" />
+                    <SolidColorBrush x:Key="JackCanvasBrush" Color="#14161B" />
+                    <SolidColorBrush x:Key="JackChromeBrush" Color="#14161B" />
+                    <SolidColorBrush x:Key="JackSurfaceBrush" Color="#1E2128" />
+                    <SolidColorBrush x:Key="JackCardBrush" Color="#23262E" />
+                    <SolidColorBrush x:Key="JackComposerBrush" Color="#262A33" />
+                    <SolidColorBrush x:Key="JackAccentBrush" Color="#4CC2FF" />
+                    <SolidColorBrush x:Key="JackAccentInkBrush" Color="#06131C" />
+                    <SolidColorBrush x:Key="JackSuccessBrush" Color="#6CCB8A" />
+                    <SolidColorBrush x:Key="JackSelectionBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="JackHoverBrush" Color="#0DFFFFFF" />
                     <SolidColorBrush x:Key="JackPanelBrush" Color="#0DFFFFFF" />
-                    <SolidColorBrush x:Key="JackPanelStrongBrush" Color="#1AFFFFFF" />
-                    <SolidColorBrush x:Key="JackStrokeBrush" Color="#1AFFFFFF" />
-                    <SolidColorBrush x:Key="JackTextBrush" Color="#F3F5FA" />
-                    <SolidColorBrush x:Key="JackTextDimBrush" Color="#A8B0C8" />
-                    <SolidColorBrush x:Key="JackTextFaintBrush" Color="#6F7896" />
-                    <SolidColorBrush x:Key="JackAmberTextBrush" Color="#FFB020" />
-                    <LinearGradientBrush x:Key="JackTitleBrush" StartPoint="0,0" EndPoint="1,0.4">
-                        <GradientStop Color="#FFFFFF" Offset="0" />
-                        <GradientStop Color="#FFC49A" Offset="1" />
-                    </LinearGradientBrush>
-                </ResourceDictionary>
-                <ResourceDictionary x:Key="Dark">
-                    <SolidColorBrush x:Key="JackCanvasBrush" Color="#0B0D14" />
-                    <SolidColorBrush x:Key="JackPanelBrush" Color="#0DFFFFFF" />
-                    <SolidColorBrush x:Key="JackPanelStrongBrush" Color="#1AFFFFFF" />
-                    <SolidColorBrush x:Key="JackStrokeBrush" Color="#1AFFFFFF" />
-                    <SolidColorBrush x:Key="JackTextBrush" Color="#F3F5FA" />
-                    <SolidColorBrush x:Key="JackTextDimBrush" Color="#A8B0C8" />
-                    <SolidColorBrush x:Key="JackTextFaintBrush" Color="#6F7896" />
-                    <SolidColorBrush x:Key="JackAmberTextBrush" Color="#FFB020" />
-                    <LinearGradientBrush x:Key="JackTitleBrush" StartPoint="0,0" EndPoint="1,0.4">
-                        <GradientStop Color="#FFFFFF" Offset="0" />
-                        <GradientStop Color="#FFC49A" Offset="1" />
-                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="JackPanelStrongBrush" Color="#17FFFFFF" />
+                    <SolidColorBrush x:Key="JackHairlineBrush" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="JackStrongLineBrush" Color="#1FFFFFFF" />
+                    <SolidColorBrush x:Key="JackMutedBrush" Color="#A3A9B5" />
+                    <SolidColorBrush x:Key="JackFaintBrush" Color="#66FFFFFF" />
+                    <SolidColorBrush x:Key="JackScrimBrush" Color="#99000000" />
+                    <SolidColorBrush x:Key="AccentButtonBackground" Color="#4CC2FF" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#6FCFFF" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#3AA9E0" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundDisabled" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="AccentButtonForeground" Color="#06131C" />
+                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#06131C" />
+                    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#06131C" />
+                    <SolidColorBrush x:Key="AccentButtonBorderBrush" Color="Transparent" />
+                    <SolidColorBrush x:Key="AccentButtonBorderBrushPointerOver" Color="Transparent" />
+                    <SolidColorBrush x:Key="AccentButtonBorderBrushPressed" Color="Transparent" />
+                    <SolidColorBrush x:Key="ComboBoxBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#14FFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#1AFFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="Transparent" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#1FFFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#33FFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#14FFFFFF" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Light">
-                    <SolidColorBrush x:Key="JackCanvasBrush" Color="#EDF0F7" />
-                    <SolidColorBrush x:Key="JackPanelBrush" Color="#B3FFFFFF" />
-                    <SolidColorBrush x:Key="JackPanelStrongBrush" Color="#FFFFFFFF" />
-                    <SolidColorBrush x:Key="JackStrokeBrush" Color="#1F1B2235" />
-                    <SolidColorBrush x:Key="JackTextBrush" Color="#12172A" />
-                    <SolidColorBrush x:Key="JackTextDimBrush" Color="#566080" />
-                    <SolidColorBrush x:Key="JackTextFaintBrush" Color="#8B93AD" />
-                    <SolidColorBrush x:Key="JackAmberTextBrush" Color="#9A5B00" />
-                    <LinearGradientBrush x:Key="JackTitleBrush" StartPoint="0,0" EndPoint="1,0.4">
-                        <GradientStop Color="#12172A" Offset="0" />
-                        <GradientStop Color="#D9480F" Offset="1" />
-                    </LinearGradientBrush>
+                    <SolidColorBrush x:Key="JackCanvasBrush" Color="#F3F4F7" />
+                    <SolidColorBrush x:Key="JackChromeBrush" Color="#F3F4F7" />
+                    <SolidColorBrush x:Key="JackSurfaceBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="JackCardBrush" Color="#F3F4F7" />
+                    <SolidColorBrush x:Key="JackComposerBrush" Color="#F7F8FA" />
+                    <SolidColorBrush x:Key="JackAccentBrush" Color="#0A84C6" />
+                    <SolidColorBrush x:Key="JackAccentInkBrush" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="JackSuccessBrush" Color="#1E8E4A" />
+                    <SolidColorBrush x:Key="JackSelectionBrush" Color="#14000000" />
+                    <SolidColorBrush x:Key="JackHoverBrush" Color="#0A000000" />
+                    <SolidColorBrush x:Key="JackPanelBrush" Color="#0A000000" />
+                    <SolidColorBrush x:Key="JackPanelStrongBrush" Color="#11000000" />
+                    <SolidColorBrush x:Key="JackHairlineBrush" Color="#1A000000" />
+                    <SolidColorBrush x:Key="JackStrongLineBrush" Color="#26000000" />
+                    <SolidColorBrush x:Key="JackMutedBrush" Color="#5F6573" />
+                    <SolidColorBrush x:Key="JackFaintBrush" Color="#80000000" />
+                    <SolidColorBrush x:Key="JackScrimBrush" Color="#55000000" />
+                    <SolidColorBrush x:Key="AccentButtonBackground" Color="#0A84C6" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPointerOver" Color="#0B93DC" />
+                    <SolidColorBrush x:Key="AccentButtonBackgroundPressed" Color="#08709F" />
+                    <SolidColorBrush x:Key="AccentButtonForeground" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="AccentButtonForegroundPointerOver" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="AccentButtonForegroundPressed" Color="#FFFFFF" />
+                    <SolidColorBrush x:Key="ComboBoxBackground" Color="Transparent" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#0F000000" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#14000000" />
+                    <SolidColorBrush x:Key="ComboBoxBackgroundDisabled" Color="Transparent" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="#26000000" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="#40000000" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="#40000000" />
+                    <SolidColorBrush x:Key="ComboBoxBorderBrushDisabled" Color="#0F000000" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
 
-            <LinearGradientBrush x:Key="JackAccentBrush" StartPoint="0,0" EndPoint="1,1">
-                <GradientStop Color="#FFB15C" Offset="0" />
-                <GradientStop Color="#FF5A1F" Offset="1" />
-            </LinearGradientBrush>
-            <SolidColorBrush x:Key="JackInkBrush" Color="#190B04" />
-            <SolidColorBrush x:Key="JackGreenBrush" Color="#2FBF71" />
-            <SolidColorBrush x:Key="JackRedBrush" Color="#F0555A" />
-            <SolidColorBrush x:Key="JackAmberBrush" Color="#FFB020" />
+            <!-- Estilos reutilizables para la interfaz construida en código. Los pinceles van por ThemeResource
+                 dentro de los estilos, así cambian con el tema claro/oscuro sin consultarlos desde C#. -->
+            <FontFamily x:Key="JackMonoFont">Cascadia Code, Cascadia Mono, Consolas</FontFamily>
 
-            <!-- Botón principal naranja: degradado, borde de luz y halo apilado (WinUI no tiene desenfoque en XAML). -->
-            <Style x:Key="JackCta" TargetType="Button">
-                <Setter Property="Foreground" Value="{StaticResource JackInkBrush}" />
-                <Setter Property="FontWeight" Value="SemiBold" />
-                <Setter Property="Padding" Value="16,11" />
-                <Setter Property="HorizontalContentAlignment" Value="Center" />
-                <Setter Property="Template">
-                    <Setter.Value>
-                        <ControlTemplate TargetType="Button">
-                            <Grid x:Name="Host">
-                                <Border Margin="-6" CornerRadius="19" Background="#FF5A1F" Opacity="0.07" />
-                                <Border Margin="-3" CornerRadius="16" Background="#FF5A1F" Opacity="0.14" />
-                                <Border x:Name="Bg" CornerRadius="13" Background="{StaticResource JackAccentBrush}"
-                                        BorderBrush="#55FFFFFF" BorderThickness="1" Padding="{TemplateBinding Padding}">
-                                    <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                                      VerticalAlignment="Center" />
-                                </Border>
-                                <Border x:Name="Sheen" CornerRadius="13" Background="#30FFFFFF" Opacity="0" IsHitTestVisible="False" />
-                                <VisualStateManager.VisualStateGroups>
-                                    <VisualStateGroup x:Name="CommonStates">
-                                        <VisualState x:Name="Normal" />
-                                        <VisualState x:Name="PointerOver">
-                                            <VisualState.Setters>
-                                                <Setter Target="Sheen.Opacity" Value="1" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Pressed">
-                                            <VisualState.Setters>
-                                                <Setter Target="Host.Opacity" Value="0.85" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                        <VisualState x:Name="Disabled">
-                                            <VisualState.Setters>
-                                                <Setter Target="Host.Opacity" Value="0.35" />
-                                            </VisualState.Setters>
-                                        </VisualState>
-                                    </VisualStateGroup>
-                                </VisualStateManager.VisualStateGroups>
-                            </Grid>
-                        </ControlTemplate>
-                    </Setter.Value>
-                </Setter>
+            <Style x:Key="JackSecondaryText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource JackMutedBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <Style x:Key="JackCaption" TargetType="TextBlock">
+                <Setter Property="FontSize" Value="11.5" />
+                <Setter Property="Foreground" Value="{ThemeResource JackMutedBrush}" />
+                <Setter Property="TextWrapping" Value="Wrap" />
+            </Style>
+
+            <Style x:Key="JackMono" TargetType="TextBlock">
+                <Setter Property="FontFamily" Value="{StaticResource JackMonoFont}" />
+                <Setter Property="FontSize" Value="13" />
+                <Setter Property="TextWrapping" Value="NoWrap" />
+            </Style>
+
+            <Style x:Key="JackBubble" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource JackPanelStrongBrush}" />
+                <Setter Property="CornerRadius" Value="16,16,4,16" />
+                <Setter Property="Padding" Value="14,10" />
+            </Style>
+
+            <Style x:Key="JackPanel" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource JackPanelBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource JackHairlineBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="8" />
+                <Setter Property="Padding" Value="12" />
+            </Style>
+
+            <Style x:Key="JackCodeBlock" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource JackPanelBrush}" />
+                <Setter Property="BorderBrush" Value="{ThemeResource JackHairlineBrush}" />
+                <Setter Property="BorderThickness" Value="1" />
+                <Setter Property="CornerRadius" Value="6" />
+                <Setter Property="Padding" Value="12,10" />
+            </Style>
+
+            <Style x:Key="JackQuote" TargetType="Border">
+                <Setter Property="BorderBrush" Value="{ThemeResource JackAccentBrush}" />
+                <Setter Property="BorderThickness" Value="3,0,0,0" />
+                <Setter Property="Padding" Value="12,2,0,2" />
+            </Style>
+
+            <Style x:Key="JackRule" TargetType="Border">
+                <Setter Property="Height" Value="1" />
+                <Setter Property="Margin" Value="0,4" />
+                <Setter Property="Background" Value="{ThemeResource JackHairlineBrush}" />
+            </Style>
+
+            <Style x:Key="JackCell" TargetType="Border">
+                <Setter Property="BorderBrush" Value="{ThemeResource JackHairlineBrush}" />
+                <Setter Property="BorderThickness" Value="0,0,1,1" />
+                <Setter Property="Padding" Value="8,4" />
+            </Style>
+
+            <Style x:Key="JackChip" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource JackPanelStrongBrush}" />
+                <Setter Property="CornerRadius" Value="10" />
+                <Setter Property="Padding" Value="10,4" />
             </Style>
         </ResourceDictionary>
     </Application.Resources>
