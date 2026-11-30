@@ -551,7 +551,7 @@ enum AntigravityTerminalError: LocalizedError {
             self.usageRefresh = nil
         }
     }
-    private func mergeUsage(_ update: ProviderUsage) {
+    func mergeUsage(_ update: ProviderUsage) {
         if !update.windows.isEmpty, let existing = usage[update.provider] {
             var combined = existing.windows
             for window in update.windows {
@@ -1729,6 +1729,12 @@ enum AntigravityTerminalError: LocalizedError {
         rememberModel(selected, provider: provider)
         save(id)
     }
+    /// Sets only the effort, cut to what the conversation's provider and model support.
+    public func updateEffort(id: UUID, effort: String) {
+        guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
+        conversations[index].effort = Self.clamp(effort, to: supportedEfforts(provider: conversations[index].provider, model: conversations[index].model))
+        save(id)
+    }
     /// Takes effect from the agent's next turn.
     public func updateDirectories(id: UUID, directories: [String]) {
         guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
@@ -1983,6 +1989,7 @@ enum AntigravityTerminalError: LocalizedError {
            provider == .codex || provider == .antigravity { refreshUsageSoon(provider) }
         deliverWaiting(id)
         save(id); evictInactiveTranscripts(); drainQueue()
+        if !cancelled { botOrchestrator?.childTurnFinished(conversation: id) }   // Jack Bot's turn budget; nil (and free) when the table was never used
     }
 
     private func restoreStatus(_ id: UUID) {
