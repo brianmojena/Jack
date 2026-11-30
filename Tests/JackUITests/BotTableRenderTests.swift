@@ -89,6 +89,43 @@ import JackCore
     }
 }
 
+/// The proposal card with the phase-2 contract (effort, criteria, isolation, verify command), drawn in a real git folder.
+@MainActor final class BotProposalCardRenderTests: XCTestCase {
+    private final class IdleDriver: ChatDriver {
+        func run(conversation: ChatConversation, prompt: String, onEvent: @escaping @MainActor (ChatEvent) -> Void) async throws { onEvent(.completed) }
+        func respond(approvalID: String, allow: Bool) async throws {}
+        func stop() {}
+    }
+    func testTheProposalCardShowsTheContract() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("jack-card-" + UUID().uuidString)
+        let repo = root.appendingPathComponent("repo")
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        let git = Process(); git.executableURL = URL(fileURLWithPath: "/usr/bin/git"); git.arguments = ["init", "-q", repo.path]; try git.run(); git.waitUntilExit()
+        let store = ChatStore(archive: ChatArchive(directory: root.appendingPathComponent("archive")), preferences: nil, driverFactory: { _ in IdleDriver() })
+        defer { store.shutdown(); try? FileManager.default.removeItem(at: root) }
+        let orchestrator = store.orchestrator
+        orchestrator.installedProviders = { [.claude, .codex] }
+        let jack = orchestrator.ensurePrincipal(projectPath: repo.path, choice: .cli(.claude))
+        _ = orchestrator.ask("refactoriza y verifica", principal: jack)
+        _ = try orchestrator.propose(from: jack, rationale: "Uno edita en su rama; otro revisa.", specs: [
+            BotChildSpec(name: "Ana", instructions: "", task: "Refactoriza el módulo de pagos.", effort: "high", acceptance: "Compila y pasan las pruebas de pagos.", maxTurns: 10, isolate: true, verifyCommand: "swift test --filter Pagos"),
+            BotChildSpec(name: "Beto", instructions: "", task: "Revisa el diff de Ana.", provider: "codex", effort: "low"),
+        ]).get()
+        let host = NSHostingView(rootView: BotModeView(bots: store.bots, store: store, projectPaths: [repo.path], initialTab: .table) { Text("chat") }.frame(width: 1440, height: 900))
+        host.frame = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host; host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        if let dir = ProcessInfo.processInfo.environment["JACK_SNAPSHOT_DIR"], let png = rep.representation(using: .png, properties: [:]) {
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("mesa-propuesta-contrato.png"))
+        }
+        XCTAssertEqual(orchestrator.proposals.first?.children.first?.isolate, true)
+    }
+}
+
 /// The canvas math, and the property that keeps panning cheap: moving the viewport does not invalidate the table.
 @MainActor final class BotCanvasModelTests: XCTestCase {
     func testZoomKeepsThePointUnderTheCursorFixed() {

@@ -43,6 +43,10 @@ public struct BotRoutine: Identifiable, Codable, Equatable, Sendable {
     public var paused: Bool
     /// Runs only when a script calls it through the local API: a local webhook, with no schedule.
     public var apiOnly: Bool? = nil
+    /// Shell command the user types in the routine editor (never set by agents or the local API). Before waking the agent
+    /// Jack runs it in the agent's folder: exit code 0 = wake the agent (stdout/stderr is added to the instruction),
+    /// any other code = nothing new, skip this run. A launch failure or a timeout wakes the agent anyway.
+    public var precheck: String? = nil
     public var createdAt: Date
     public var lastRunAt: Date?
     public var lastError: String?
@@ -280,19 +284,87 @@ public struct BotChannel: Identifiable, Codable, Equatable, Sendable {
         }
     }
 
+    public enum PrecheckOutcome: Equatable, Sendable { case wake(output: String), skip, failed(String) }
+    /// Runs a precheck command in a folder. Replaceable so tests do not need real processes.
+    public var precheckRunner: @Sendable (_ command: String, _ directory: String) async -> PrecheckOutcome = BotStore.runPrecheck
+    nonisolated static let precheckLimit = 1500
+
     private func fire(_ index: Int, now: Date = Date()) {
         let routine = routines[index]
         routines[index].lastRunAt = now
         guard let agentIndex = agents.firstIndex(where: { $0.id == routine.agentID }) else {
             routines[index].lastError = "el agente ya no existe"; save(); return
         }
+        guard let command = routine.precheck?.trimmingCharacters(in: .whitespacesAndNewlines), !command.isEmpty else {
+            wake(routine, agentIndex: agentIndex, note: nil); return
+        }
+        save()
+        let directory = agents[agentIndex].projectPath, runner = precheckRunner
+        Task { [weak self] in
+            let outcome = await runner(command, directory)
+            self?.finishPrecheck(outcome, routine: routine)
+        }
+    }
+
+    private func finishPrecheck(_ outcome: PrecheckOutcome, routine: BotRoutine) {
+        // The routine or agent may have been deleted while the command ran.
+        guard let index = routines.firstIndex(where: { $0.id == routine.id }),
+              let agentIndex = agents.firstIndex(where: { $0.id == routine.agentID }) else { return }
+        switch outcome {
+        case .skip:
+            routines[index].lastError = "Omitida: la precomprobación no vio novedades"; save()
+        case .wake(let output):
+            var woken = routine
+            if !output.isEmpty { woken.instruction += "\n\nResultado de la precomprobación: " + output }
+            wake(woken, agentIndex: agentIndex, note: nil)
+        case .failed(let reason):
+            wake(routine, agentIndex: agentIndex, note: "Precomprobación fallida (\(reason)): se despertó al agente igualmente")
+        }
+    }
+
+    private func wake(_ routine: BotRoutine, agentIndex: Int, note: String?) {
+        guard let index = routines.firstIndex(where: { $0.id == routine.id }) else { return }
         switch run(agents[agentIndex], routine) {
-        case .success(let conversation): agents[agentIndex].conversationID = conversation; routines[index].lastError = nil
+        case .success(let conversation): agents[agentIndex].conversationID = conversation; routines[index].lastError = note
         case .failure(let error):
             routines[index].lastError = error.message
             onError("Rutina «\(routine.name)»: \(error.message)")
         }
         save()
+    }
+
+    /// /bin/zsh -lc in the folder, 30 s limit, output (stdout + stderr) kept up to `precheckLimit` characters.
+    nonisolated static func runPrecheck(_ command: String, _ directory: String) async -> PrecheckOutcome {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let process = Process(), pipe = Pipe(), done = DispatchSemaphore(value: 0)
+                process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+                process.arguments = ["-lc", command]
+                process.currentDirectoryURL = URL(fileURLWithPath: directory)
+                process.standardOutput = pipe; process.standardError = pipe; process.standardInput = FileHandle.nullDevice
+                process.terminationHandler = { _ in done.signal() }
+                let lock = NSLock(); var captured = Data()
+                pipe.fileHandleForReading.readabilityHandler = { handle in
+                    let chunk = handle.availableData
+                    lock.lock(); if captured.count < 8192 { captured.append(chunk) }; lock.unlock()
+                }
+                do { try process.run() } catch { continuation.resume(returning: .failed(error.localizedDescription)); return }
+                if done.wait(timeout: .now() + 30) == .timedOut {
+                    BotProcessTree.terminate(process)
+                    pipe.fileHandleForReading.readabilityHandler = nil
+                    continuation.resume(returning: .failed("tiempo agotado (30 s)")); return
+                }
+                Thread.sleep(forTimeInterval: 0.05) // let the handler drain the last bytes
+                pipe.fileHandleForReading.readabilityHandler = nil
+                lock.lock(); let data = captured; lock.unlock()
+                let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                switch process.terminationStatus {
+                case 0: continuation.resume(returning: .wake(output: String(text.prefix(precheckLimit))))
+                case 127: continuation.resume(returning: .failed("comando no encontrado"))
+                default: continuation.resume(returning: .skip)
+                }
+            }
+        }
     }
 
     private func snapshot() -> Saved { Saved(agents: agents, routines: routines, migrated: migrated, channels: channels) }
@@ -305,5 +377,27 @@ public struct BotChannel: Identifiable, Codable, Equatable, Sendable {
     private func save() {
         let snapshot = snapshot(), url = url
         writer.async { try? Self.write(snapshot, to: url) }
+    }
+}
+
+/// Stops a timed-out shell and everything it started: `Process.terminate()` only signals the shell, so a hung `swift test`
+/// or a background job would keep running. shortcut: children are found with `pgrep -P`, so one started and detached
+/// (reparented to launchd) between two scans escapes; upgrade to a process group if that ever matters.
+enum BotProcessTree {
+    static func terminate(_ process: Process) {
+        guard process.isRunning else { return }
+        let pids = descendants(of: process.processIdentifier)
+        process.terminate()
+        for pid in pids { kill(pid, SIGTERM) }
+    }
+    private static func descendants(of pid: Int32) -> [Int32] {
+        let task = Process(), pipe = Pipe()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep"); task.arguments = ["-P", String(pid)]
+        task.standardOutput = pipe; task.standardError = FileHandle.nullDevice
+        guard (try? task.run()) != nil else { return [] }
+        let out = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        task.waitUntilExit()
+        let children = out.split(whereSeparator: \.isNewline).compactMap { Int32($0) }
+        return children.flatMap { [$0] + descendants(of: $0) }
     }
 }

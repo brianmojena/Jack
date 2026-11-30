@@ -605,6 +605,11 @@ private struct BotRoutineEditor: View {
                 }
             }
             .font(BC.sf(11.5)).foregroundStyle(BC.text)
+            VStack(alignment: .leading, spacing: 4) {
+                TextField("Precomprobación (opcional)", text: Binding(get: { routine.precheck ?? "" }, set: { routine.precheck = $0.isEmpty ? nil : $0 })).bcField()
+                Text("Comando de shell: código 0 = despertar al agente, otro código = omitir esta ejecución")
+                    .font(BC.sf(10)).foregroundStyle(BC.faint)
+            }
             Text("La instrucción llega a la conversación del agente. Jack debe estar abierto; si estaba cerrado, la ejecución pendiente se lanza al abrirlo.")
                 .font(BC.sf(10)).foregroundStyle(BC.faint)
             HStack {

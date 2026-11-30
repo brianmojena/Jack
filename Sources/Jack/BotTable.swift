@@ -16,6 +16,7 @@ struct BotTopBar: View {
     var onTab: (BotTab) -> Void
     @State private var confirmStop = false
     @State private var confirmDissolve = false
+    @State private var dissolveNotice: String?
 
     private var autonomous: Bool { orchestrator.approvalMode == .autonomous }
     private var jack: BotAgent? { orchestrator.principal() }
@@ -51,8 +52,11 @@ struct BotTopBar: View {
             Button("Detener todo", role: .destructive) { orchestrator.stopAll() }
         } message: { Text("Para a Jack y a sus bots hijos y termina la sesión. Lo que ya hicieron se queda como está.") }
         .confirmationDialog("¿Disolver el equipo?", isPresented: $confirmDissolve) {
-            Button("Disolver", role: .destructive) { orchestrator.dissolveTeam() }
+            Button("Disolver", role: .destructive) { let notice = orchestrator.dissolveTeam(); dissolveNotice = notice.isEmpty ? nil : notice }
         } message: { Text("Quita los bots hijos de Jack Bot. Sus conversaciones se quedan como chats normales.") }
+        .alert("Worktrees conservados", isPresented: Binding(get: { dissolveNotice != nil }, set: { if !$0 { dissolveNotice = nil } })) {
+            Button("Entendido", role: .cancel) {}
+        } message: { Text(dissolveNotice ?? "") }
     }
 
     private var logo: some View {
@@ -471,6 +475,12 @@ struct BotTableView<Chat: View>: View {
                                         Text(child.providerLabel).font(BC.sf(10)).foregroundStyle(BC.dim)
                                     }
                                     Text(child.task).font(BC.sf(11)).foregroundStyle(BC.dim).lineLimit(3)
+                                    Text("Esfuerzo: \(child.effort)" + (child.isolate ? " · aislado" : "") + (child.acceptance.isEmpty ? "" : " · Criterios: \(child.acceptance)"))
+                                        .font(BC.sf(10)).foregroundStyle(BC.dim).lineLimit(2)
+                                    if !child.verifyCommand.isEmpty {
+                                        Text("Verificará con (se ejecuta cuando el bot termine, solo en modo Preguntar): \(child.verifyCommand)")
+                                            .font(BC.sf(10, .medium)).foregroundStyle(BC.yellow).lineLimit(3)
+                                    }
                                 }
                                 .padding(9).frame(maxWidth: .infinity, alignment: .leading)
                                 .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(BC.field))
