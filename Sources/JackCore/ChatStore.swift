@@ -137,6 +137,8 @@ enum AntigravityTerminalError: LocalizedError {
         customTerminalCommandRequest = nil
     }
     private let archive: ChatArchive
+    /// Historial de consumo para Analytics. Light no lo escribe.
+    public let usageLedger: UsageLedger
     private let preferences: UserDefaults?
     private let makeDriver: (ChatProvider) -> any ChatDriver
     private var loaded = Set<UUID>()
@@ -351,6 +353,7 @@ enum AntigravityTerminalError: LocalizedError {
         self.lightModeEnabled = lightMode
         self.loadCommandList = commandLoader ?? { try await ChatCommandService.load($0, directory: $1) }
         self.archive = archive
+        usageLedger = UsageLedger(url: archive.directory.appendingPathComponent("usage.jsonl"))
         let templateURL = archive.directory.appendingPathComponent("commands.json")
         if FileManager.default.fileExists(atPath: templateURL.path) {
             do { jackTemplates = try JSONDecoder().decode([JackCommandTemplate].self, from: Data(contentsOf: templateURL)) }
@@ -2155,6 +2158,9 @@ enum AntigravityTerminalError: LocalizedError {
         switch event {
         case .usage(let value): mergeUsage(value)
         case .tokens(let value):
+            if !lightModeEnabled, let spent = UsageDelta.between(conversations[index].tokenUsage, value, provider: conversations[index].provider) {
+                usageLedger.append(UsageRecord(provider: conversations[index].provider, model: conversations[index].model, conversationID: id, usage: spent))
+            }
             tokenUsage[id] = value; conversations[index].tokenUsage = value
             budgetTurnUsage[id] = max(budgetTurnUsage[id] ?? 0, max(0, value.input + value.output - (budgetBaseline[id] ?? 0)))
         case let .context(used, window):
