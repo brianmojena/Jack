@@ -107,6 +107,8 @@ struct MainWindowView: View {
         workspaceVisible = true
     }
     private var ice: Bool { embedded != nil || effectiveInterfaceStyle == .ice }
+    /// Normal New: solo en el modo Normal y en la ventana principal.
+    private var fresh: Bool { !store.lightModeEnabled && embedded == nil && effectiveInterfaceStyle == .fresh }
     private var officeVisible: Bool {
         !store.lightModeEnabled && (showingOffice || effectiveInterfaceStyle.isOffice)
             && !showingArtifacts && !showingClaudeCloud && !showingClaudeChat && !showingBot
@@ -315,7 +317,7 @@ struct MainWindowView: View {
             if sidebarOnLeft {
                 PaneSplit(.leading, visible: effectiveSidebarVisible, widthKey: "sidebarWidth", defaultWidth: 264, range: 210...400, flexibleMinimum: 440,
                           widthOverride: sidebarWidthOverride, persistWidth: sidebarWidthOverride == nil) {
-                    sidebar
+                    sidebarColumn
                 } trailing: {
                     detailPanes
                 }
@@ -324,10 +326,10 @@ struct MainWindowView: View {
                           widthOverride: sidebarWidthOverride, persistWidth: sidebarWidthOverride == nil) {
                     detailPanes
                 } trailing: {
-                    sidebar
+                    sidebarColumn
                 }
             }
-            if statusBarShown { statusBar }
+            if statusBarShown && !fresh { statusBar }
         }
         .background(WindowChrome())
         .background(JackPalette.canvas)
@@ -415,6 +417,38 @@ struct MainWindowView: View {
             }
         }
         .background(IceWindowChrome())
+    }
+
+    /// Normal New añade al pie de la barra lateral las cuotas que antes mostraba la barra de estado.
+    @ViewBuilder private var sidebarColumn: some View {
+        if fresh {
+            VStack(spacing: 0) {
+                sidebar
+                FreshQuotaFooter(usage: store.usage, refreshing: store.refreshingUsage, refresh: { Task { await store.refreshUsage() } })
+            }
+        } else {
+            sidebar
+        }
+    }
+
+    private var freshCenterColumn: some View {
+        let conversation = selectedConversation
+        let title: (UUID) -> String? = { id in store.conversations.first { $0.id == id }?.title }
+        return VStack(spacing: 0) {
+            FreshTopBar(project: conversation.map { URL(fileURLWithPath: $0.projectPath).lastPathComponent } ?? "",
+                        title: conversation?.title ?? "Nuevo agente",
+                        sidebarVisible: effectiveSidebarVisible, onShowSidebar: toggleSidebar) {
+                UpdateStatusItem(checker: updateChecker, activeAgents: store.activeCount)
+                ServerStatusItem(monitor: store.servers, title: title)
+                ProgressStatusItem(monitor: store.progress, title: title, open: store.select)
+                WorkspaceToggles(sessions: workspace, conversationID: store.selectedID, paneVisible: workspaceVisible,
+                                 explorerVisible: effectiveExplorerVisible, onToggle: toggleWorkspace, onToggleExplorer: toggleExplorer,
+                                 gitSession: selectedGitSession, gitActionsAllowed: { !store.lightModeEnabled }, onShowGit: showGitPanel)
+                    .equatable()
+            }
+            chatWithPanes
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        }
     }
 
     private var sidebar: some View {
@@ -558,6 +592,9 @@ struct MainWindowView: View {
             chatWithPanes
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .overlay(alignment: .topTrailing) { subagentPopup(top: 8) }
+        } else if fresh {
+            freshCenterColumn
+                .overlay(alignment: .topTrailing) { subagentPopup(top: JackMetrics.stripHeight + 6) }
         } else {
             basicCenterColumn
                 .overlay(alignment: .topTrailing) { subagentPopup(top: JackMetrics.stripHeight + 6) }

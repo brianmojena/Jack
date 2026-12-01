@@ -63,16 +63,17 @@ enum JackPalette {
 /// macOS's own Liquid Glass structure. Terminal presents native PTYs instead of chats. Office draws the
 /// agents as characters in an animated 2D studio or a 3D office, with access to their chats.
 enum InterfaceStyle: String, CaseIterable, Identifiable {
-    case basic, ice, terminal, office, office2D, codeos
+    /// `fresh` («Normal New»): Basic's solid surfaces with a quieter layout, no tab strip and no status bar. Normal only.
+    case basic, ice, terminal, office, office2D, codeos, fresh
 
     static let key = "interfaceStyle"
 
     var isOffice: Bool { self == .office || self == .office2D }
-    var availableInLight: Bool { self != .terminal && !isOffice && self != .codeos }
+    var availableInLight: Bool { self != .terminal && !isOffice && self != .codeos && self != .fresh }
 
     var id: String { rawValue }
     var title: String {
-        switch self { case .basic: "Basic"; case .ice: "Ice"; case .terminal: "Terminal"; case .office: "Oficina 3D"; case .office2D: "Oficina 2D"; case .codeos: "CodeOS" }
+        switch self { case .basic: "Basic"; case .ice: "Ice"; case .terminal: "Terminal"; case .office: "Oficina 3D"; case .office2D: "Oficina 2D"; case .codeos: "CodeOS"; case .fresh: "Normal New" }
     }
 }
 
@@ -97,7 +98,7 @@ private struct JackSurfaceBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         switch style {
-        case .basic, .terminal, .office, .office2D, .codeos: content.background(surface == .chrome ? JackPalette.chrome : JackPalette.canvas)
+        case .basic, .terminal, .office, .office2D, .codeos, .fresh: content.background(surface == .chrome ? JackPalette.chrome : JackPalette.canvas)
         case .ice: content
         }
     }
@@ -112,7 +113,7 @@ private struct JackGlassBackground<S: InsettableShape>: ViewModifier {
     @Environment(\.jackTint) private var tint
 
     func body(content: Content) -> some View {
-        if style == .basic || style.isOffice || style == .codeos {
+        if style == .basic || style.isOffice || style == .codeos || style == .fresh {
             content.background(basic, in: shape)
         } else if #available(macOS 26, *) {
             let glass: Glass = interactive ? .regular.interactive() : .regular
