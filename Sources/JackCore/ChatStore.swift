@@ -354,6 +354,7 @@ enum AntigravityTerminalError: LocalizedError {
         self.loadCommandList = commandLoader ?? { try await ChatCommandService.load($0, directory: $1) }
         self.archive = archive
         usageLedger = UsageLedger(url: archive.directory.appendingPathComponent("usage.jsonl"))
+        if !lightMode { usageLedger.repairRunningCostOnce() }
         let templateURL = archive.directory.appendingPathComponent("commands.json")
         if FileManager.default.fileExists(atPath: templateURL.path) {
             do { jackTemplates = try JSONDecoder().decode([JackCommandTemplate].self, from: Data(contentsOf: templateURL)) }

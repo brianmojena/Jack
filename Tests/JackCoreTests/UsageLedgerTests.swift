@@ -10,9 +10,35 @@ final class UsageLedgerTests: XCTestCase {
 
     func testPerTurnProvidersAreRecordedAsReported() {
         let previous = usage(500, 50, cost: 0.4)
-        let spent = UsageDelta.between(previous, usage(120, 30, cost: 0.1), provider: .claude)
-        XCTAssertEqual(spent, usage(120, 30, cost: 0.1), "Claude informa cada turno por separado: no se resta")
+        let spent = UsageDelta.between(previous, usage(120, 30, cost: 0.1), provider: .antigravity)
+        XCTAssertEqual(spent, usage(120, 30, cost: 0.1), "Antigravity informa cada turno por separado: no se resta")
         XCTAssertEqual(UsageDelta.between(nil, usage(7, 1), provider: .antigravity), usage(7, 1))
+    }
+
+    func testClaudeTokensArePerTurnButItsCostIsTheSessionTotal() {
+        let spent = UsageDelta.between(usage(4, 600, cached: 98_000, cost: 1.0), usage(14, 3_700, cached: 650_000, cost: 1.15), provider: .claude)
+        XCTAssertEqual(spent?.input, 14); XCTAssertEqual(spent?.cached, 650_000, "los tokens no se restan")
+        XCTAssertEqual(spent?.costUSD ?? 0, 0.15, accuracy: 1e-9, "el coste sí")
+        XCTAssertEqual(UsageDelta.between(usage(4, 600, cost: 3.0), usage(5, 70, cost: 0.2), provider: .claude)?.costUSD, 0.2, "una sesión nueva reinicia el acumulado")
+        XCTAssertNil(UsageDelta.between(usage(0, 0, cost: 0.97), usage(0, 0, cost: 0.97), provider: .claude), "sin tokens ni coste nuevo no hay registro")
+    }
+
+    func testOldRunningCostsAreRepairedPerConversation() {
+        let a = UUID(), b = UUID()
+        func row(_ id: UUID, _ out: Int, _ cost: Double?, _ provider: ChatProvider = .claude) -> UsageRecord {
+            UsageRecord(provider: provider, model: "m", conversationID: id, usage: usage(out == 0 ? 0 : 1, out, cost: cost))
+        }
+        let fixed = UsageDelta.repairingRunningCost([row(a, 5, 1.0), row(b, 5, 0.5), row(a, 5, 1.4), row(a, 0, 1.4), row(a, 5, 0.2), row(a, 5, nil, .codex)])
+        XCTAssertEqual(fixed.map { $0.costUSD ?? -1 }.map { ($0 * 100).rounded() / 100 }, [1.0, 0.5, 0.4, 0.2, -1.0])
+    }
+
+    func testCodexEntryIncludesItsCacheSoFreshTokensSubtractIt() {
+        let codex = UsageRecord(provider: .codex, model: "m", conversationID: UUID(), usage: usage(1_000, 50, cached: 900))
+        XCTAssertEqual(codex.fresh, 100); XCTAssertEqual(codex.tokens, 150)
+        let claude = UsageRecord(provider: .claude, model: "m", conversationID: UUID(), usage: usage(4, 50, cached: 98_000))
+        XCTAssertEqual(claude.fresh, 4); XCTAssertEqual(claude.tokens, 54)
+        let totals = UsageStats.totals([codex, claude])
+        XCTAssertEqual(totals.costedTurns, 0, "ninguno informó coste")
     }
 
     func testRunningTotalProvidersAreSubtracted() {

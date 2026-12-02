@@ -1,7 +1,8 @@
 import Foundation
 
 /// Uso de un agente en un momento dado: la unidad que suma Analytics. Los tokens van como los da cada agente:
-/// `input` y `cached` no se solapan en Claude pero sí en Codex, así que el total de tokens es solo entrada + salida.
+/// `input` y `cached` no se solapan en Claude pero sí en Codex (su entrada ya incluye la caché), así que para comparar
+/// agentes `fresh` es la entrada sin caché y `tokens` es entrada nueva + salida.
 public struct UsageRecord: Codable, Equatable, Sendable {
     public var date: Date
     public var provider: ChatProvider
@@ -16,13 +17,32 @@ public struct UsageRecord: Codable, Equatable, Sendable {
         self.date = date; self.provider = provider; self.model = model; self.conversationID = conversationID
         input = usage.input; output = usage.output; cached = usage.cached; reasoning = usage.reasoning; costUSD = usage.costUSD
     }
-    public var tokens: Int { input + output }
+    /// Codex cuenta en `input` los tokens que salieron de la caché; los demás agentes los informan aparte.
+    public var fresh: Int { provider == .codex ? max(0, input - cached) : input }
+    public var tokens: Int { fresh + output }
 }
 
 /// Convierte cada lectura de tokens en lo gastado desde la anterior.
 public enum UsageDelta {
     /// Codex, OpenCode y Stellar informan de totales acumulados; Claude y Antigravity informan de cada turno por separado.
     static func reportsRunningTotal(_ provider: ChatProvider) -> Bool { provider == .codex || provider == .opencode || provider == .stellar }
+
+    /// Claude informa los tokens de cada turno, pero `total_cost_usd` es el acumulado de la sesión.
+    static func reportsRunningCost(_ provider: ChatProvider) -> Bool { provider == .claude }
+
+    /// Pasa a incrementos los costes que la versión 0.4.2 guardó como acumulados de sesión de Claude y quita las filas vacías que dejó.
+    public static func repairingRunningCost(_ records: [UsageRecord]) -> [UsageRecord] {
+        var previous: [UUID: Double] = [:]
+        return records.compactMap { record in
+            guard reportsRunningCost(record.provider), let cost = record.costUSD else { return record }
+            var fixed = record
+            let before = previous[record.conversationID] ?? 0
+            fixed.costUSD = cost >= before ? cost - before : cost
+            previous[record.conversationID] = cost
+            let empty = record.input == 0 && record.output == 0 && record.cached == 0 && record.reasoning == 0
+            return empty && (fixed.costUSD ?? 0) < 1e-9 ? nil : fixed
+        }
+    }
 
     /// Lo gastado entre `previous` y `current`, o nil si no hay nada nuevo.
     /// shortcut: si un mensaje nuevo de OpenCode llega con todas las cifras >= las del anterior se resta de más y se pierde ese gasto, reconocer el id de mensaje si importa.
@@ -33,6 +53,9 @@ public enum UsageDelta {
             spent = ChatTokenUsage(input: current.input - previous.input, output: current.output - previous.output,
                                    cached: current.cached - previous.cached, reasoning: current.reasoning - previous.reasoning,
                                    costUSD: current.costUSD.map { max(0, $0 - (previous.costUSD ?? 0)) })
+        }
+        else if reportsRunningCost(provider), let cost = current.costUSD, let before = previous?.costUSD, cost >= before {
+            spent.costUSD = cost - before
         }
         let nothing = spent.input == 0 && spent.output == 0 && spent.cached == 0 && spent.reasoning == 0 && (spent.costUSD ?? 0) == 0
         return nothing ? nil : spent
@@ -61,6 +84,25 @@ public final class UsageLedger: @unchecked Sendable {
         }
     }
 
+    /// Una sola vez por registro: corrige los costes acumulados de la 0.4.2 (ver `UsageDelta.repairingRunningCost`).
+    public func repairRunningCostOnce() {
+        let marker = url.deletingLastPathComponent().appendingPathComponent("usage.costs-fixed")
+        queue.sync {
+            guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let data = try? Data(contentsOf: url) {
+                let records = data.split(separator: 0x0A).compactMap { try? Self.decoder.decode(UsageRecord.self, from: Data($0)) }
+                let lines = UsageDelta.repairingRunningCost(records).compactMap { try? Self.encoder.encode($0) }
+                // Conserva una copia: si algo sale mal, el registro original sigue ahí.
+                try? FileManager.default.copyItem(at: url, to: url.appendingPathExtension("bak"))
+                var output = Data()
+                for line in lines { output.append(line); output.append(0x0A) }
+                guard (try? output.write(to: url, options: .atomic)) != nil else { return }
+            }
+            FileManager.default.createFile(atPath: marker.path, contents: nil)
+        }
+    }
+
     /// Espera a las escrituras pendientes y lee todo el registro, de la más antigua a la más reciente.
     public func load() -> [UsageRecord] {
         queue.sync {
@@ -72,8 +114,10 @@ public final class UsageLedger: @unchecked Sendable {
 
 public struct UsageTotals: Equatable, Sendable {
     public var input = 0, output = 0, cached = 0, reasoning = 0, turns = 0
+    /// Entrada que no salió de la caché, y turnos cuyo agente informó coste (Codex no lo informa).
+    public var fresh = 0, costedTurns = 0
     public var costUSD = 0.0
-    public var tokens: Int { input + output }
+    public var tokens: Int { fresh + output }
     public init() {}
 }
 
@@ -83,7 +127,8 @@ public enum UsageStats {
         var total = UsageTotals()
         for record in records where record.date >= (since ?? .distantPast) && record.date < (until ?? .distantFuture) {
             total.input += record.input; total.output += record.output; total.cached += record.cached; total.reasoning += record.reasoning
-            total.costUSD += record.costUSD ?? 0; total.turns += 1
+            total.fresh += record.fresh; total.costUSD += record.costUSD ?? 0; total.turns += 1
+            if record.costUSD != nil { total.costedTurns += 1 }
         }
         return total
     }
