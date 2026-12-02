@@ -8,6 +8,7 @@ struct ChatTranscript: View, Equatable {
     let conversation: ChatConversation
     let active: Bool
     let monospaced: Bool
+    let fontSize: CGFloat
     let ice: Bool
     let onPrompt: (String) -> Void
     @State private var visibleCount = 100
@@ -21,12 +22,27 @@ struct ChatTranscript: View, Equatable {
         previous == "user" || current == "user" ? 26 : ChatRowSpacing.between(previous, current)
     }
 
+    private static let nonReply: Set<String> = ["user", "tool", "reasoning", "error", "jack"]
+
+    /// The agent's text for the turn that ends at `index` (the last message before the next user message), else nil.
+    private static func replyText(_ messages: [ChatMessage], endingAt index: Int) -> String? {
+        guard !nonReply.contains(messages[index].role), !messages[index].text.isEmpty else { return nil }
+        if index + 1 < messages.count, messages[index + 1].role != "user" { return nil }
+        var parts: [String] = []
+        var i = index
+        while i >= 0, messages[i].role != "user" {
+            if !nonReply.contains(messages[i].role), !messages[i].text.isEmpty { parts.append(messages[i].text) }
+            i -= 1
+        }
+        return parts.reversed().joined(separator: "\n\n")
+    }
+
     private static let bottomID = "jack-chat-bottom"
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // Arrays and strings compare their storage first, so an untouched chat costs almost nothing.
         lhs.conversation.id == rhs.conversation.id && lhs.conversation.messages == rhs.conversation.messages
-            && lhs.active == rhs.active && lhs.monospaced == rhs.monospaced && lhs.ice == rhs.ice
+            && lhs.active == rhs.active && lhs.monospaced == rhs.monospaced && lhs.fontSize == rhs.fontSize && lhs.ice == rhs.ice
             && lhs.conversation.provider == rhs.conversation.provider && lhs.conversation.model == rhs.conversation.model
             && lhs.conversation.effort == rhs.conversation.effort && lhs.conversation.projectPath == rhs.conversation.projectPath
     }
@@ -59,6 +75,7 @@ struct ChatTranscript: View, Equatable {
                         let lastID = conversation.messages.last?.id
                         ForEach(start..<conversation.messages.count, id: \.self) { index in
                             let message = conversation.messages[index]
+                            let copyText = Self.replyText(conversation.messages, endingAt: index)
                             ChatMessageRow(
                                 message: message,
                                 provider: conversation.provider,
@@ -66,7 +83,9 @@ struct ChatTranscript: View, Equatable {
                                 isStreaming: active && message.id == lastID,
                                 topSpacing: index == start ? 0 : turnSpacing(conversation.messages[index - 1].role, message.role),
                                 monospaced: monospaced,
-                                bubbles: true
+                                fontSize: fontSize,
+                                bubbles: true,
+                                copyText: copyText
                             )
                             .equatable()
                             .id(message.id)
@@ -74,6 +93,8 @@ struct ChatTranscript: View, Equatable {
                     }
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
+                // One selection scope for the whole chat, so a drag can span several blocks and messages.
+                .textSelection(.enabled)
                 .frame(maxWidth: width)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)

@@ -42,11 +42,13 @@ struct MainWindowView: View {
     @AppStorage("sidebarVisible") private var sidebarVisible = true
     @AppStorage("openTabs") private var openTabsValue = ""
     @AppStorage("transcriptMonospaced") private var monospaced = false
+    @AppStorage(TranscriptFont.key) private var fontSize = TranscriptFont.defaultSize
     @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.basic
     @State private var newChatID = UUID()
     /// Jack Bot mode replaces the chat area until another mode or an agent is chosen.
     @State private var showingBot = false
     @State private var showingArtifacts = false
+    @State private var showingAnalytics = false
     @State private var showingClaudeCloud = false
     @State private var showingClaudeChat = false
     @State private var showingOffice = false
@@ -111,7 +113,7 @@ struct MainWindowView: View {
     private var fresh: Bool { !store.lightModeEnabled && embedded == nil && effectiveInterfaceStyle == .fresh }
     private var officeVisible: Bool {
         !store.lightModeEnabled && (showingOffice || effectiveInterfaceStyle.isOffice)
-            && !showingArtifacts && !showingClaudeCloud && !showingClaudeChat && !showingBot
+            && !showingArtifacts && !showingAnalytics && !showingClaudeCloud && !showingClaudeChat && !showingBot
     }
     private var sidebarProjectSort: SidebarProjectSort {
         SidebarProjectSort.resolve(projectSortValue, legacyAlphabetical: legacyAlphabeticalProjects)
@@ -197,7 +199,7 @@ struct MainWindowView: View {
             setLayout(layout)
         }
         .onChange(of: store.selectedID, initial: true) { previous, id in
-            if previous != id { showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false }
+            if previous != id { showingArtifacts = false; showingAnalytics = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false }
             guard let id else { return }
             // A plan already there when the agent is selected is not news.
             if let key = planKey { seenPlans.insert(key) }
@@ -214,7 +216,7 @@ struct MainWindowView: View {
             guard let conversation = store.conversations.first(where: { $0.id == request.conversationID }),
                   conversation.remote == nil, conversation.projectPath == request.projectPath else { return }
             forceBasicForCustomCommand = true
-            showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false
+            showingArtifacts = false; showingAnalytics = false; showingClaudeCloud = false; showingClaudeChat = false
             showingBot = false; showingOffice = false
             store.select(conversation.id)
             do {
@@ -460,9 +462,9 @@ struct MainWindowView: View {
             selectedID: store.selectedID,
             onNewConversation: { _ in
                 if let onNewChat { onNewChat(); return }
-                showingBot = false; showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; openNewConversation()
+                showingBot = false; showingArtifacts = false; showingAnalytics = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; openNewConversation()
             },
-            onSelect: { showingBot = false; showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; store.select($0) },
+            onSelect: { showingBot = false; showingArtifacts = false; showingAnalytics = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; store.select($0) },
             onRename: { id in store.conversations.first { $0.id == id }.map(beginRename) },
             onImproveNameWithAI: store.improveChatName(withAI:),
             onDelete: { id in deletingConversation = store.conversations.first { $0.id == id } },
@@ -476,20 +478,24 @@ struct MainWindowView: View {
             onImproveChatNames: store.improveChatNames,
             onHide: toggleSidebar,
             searchRequest: searchRequest,
-            onShowBot: { showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingOffice = false; showingBot = true },
+            onShowBot: { showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingAnalytics = false; showingOffice = false; showingBot = true },
             botActive: showingBot,
             onShowArtifacts: store.lightModeEnabled ? nil : { showingClaudeCloud = false; showingClaudeChat = false; showingBot = false; showingOffice = false; showingArtifacts = true },
             artifactsActive: showingArtifacts,
+            onShowAnalytics: store.lightModeEnabled ? nil : {
+                showingClaudeCloud = false; showingClaudeChat = false; showingBot = false; showingOffice = false; showingArtifacts = false; showingAnalytics = true
+            },
+            analyticsActive: showingAnalytics,
             onShowOffice: store.lightModeEnabled ? nil : {
-                showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingBot = false; showingOffice = true
+                showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingAnalytics = false; showingBot = false; showingOffice = true
             },
             officeActive: officeVisible,
             onShowClaudeCloud: store.lightModeEnabled ? nil : {
-                showingArtifacts = false; showingBot = false; showingOffice = false; showingClaudeChat = false; showingClaudeCloud = true
+                showingArtifacts = false; showingAnalytics = false; showingBot = false; showingOffice = false; showingClaudeChat = false; showingClaudeCloud = true
             },
             claudeCloudActive: showingClaudeCloud,
             onShowClaudeChat: store.lightModeEnabled ? nil : {
-                showingArtifacts = false; showingBot = false; showingOffice = false; showingClaudeCloud = false; showingClaudeChat = true
+                showingArtifacts = false; showingAnalytics = false; showingBot = false; showingOffice = false; showingClaudeCloud = false; showingClaudeChat = true
             },
             claudeChatActive: showingClaudeChat,
             onRespond: store.lightModeEnabled ? nil : { id, approval, allow in store.respond(conversationID: id, approvalID: approval, allow: allow) }
@@ -504,6 +510,8 @@ struct MainWindowView: View {
                              homeHelp: "Nuevo chat")
         } else if showingClaudeCloud, !store.lightModeEnabled {
             ClaudeCloudPanel(session: workspace.claudeCloud())
+        } else if showingAnalytics, !store.lightModeEnabled {
+            AnalyticsView(store: store)
         } else if showingArtifacts, !store.lightModeEnabled {
             ArtifactLibraryScreen(store: store, library: store.artifacts) { conversation, text in
                 let id = store.conversations.contains(where: { $0.id == conversation.id })
@@ -769,6 +777,7 @@ struct MainWindowView: View {
                     locating: store.locating.contains(id),
                     parentTitle: parentTitle,
                     monospaced: monospaced,
+                    fontSize: fontSize,
                     onSend: { store.send($0, to: id) },
                     onStop: { store.stop(id) },
                     onPromote: { promotePane(id) },
@@ -913,7 +922,7 @@ struct MainWindowView: View {
     }
 
     private func messageHistory(_ conversation: ChatConversation) -> some View {
-        ChatTranscript(conversation: conversation, active: isActive(conversation), monospaced: monospaced, ice: ice,
+        ChatTranscript(conversation: conversation, active: isActive(conversation), monospaced: monospaced, fontSize: fontSize, ice: ice,
                        onPrompt: { send($0, in: conversation) })
             .equatable()
     }
@@ -1034,7 +1043,7 @@ struct MainWindowView: View {
         let dictationPhase = dictation.phase(for: conversation.id)
         let dictating = dictationPhase != .idle
         let design: Font.Design = monospaced ? .monospaced : .default
-        let textSize: CGFloat = monospaced ? 12.5 : 13
+        let textSize: CGFloat = monospaced ? fontSize - 0.5 : fontSize
         return VStack(alignment: .leading, spacing: 6) {
             if let notice = mentionNotices[conversation.id], conversation.parentID == nil {
                 HStack(spacing: 7) {

@@ -191,6 +191,8 @@ struct JackSidebar: View {
     var botActive = false
     var onShowArtifacts: (() -> Void)? = nil
     var artifactsActive = false
+    var onShowAnalytics: (() -> Void)? = nil
+    var analyticsActive = false
     var onShowOffice: (() -> Void)? = nil
     var officeActive = false
     var onShowClaudeCloud: (() -> Void)? = nil
@@ -380,6 +382,10 @@ struct JackSidebar: View {
                 }
                 HStack {
                     SettingsLink { Label("Ajustes", systemImage: "gearshape") }.help("Ajustes (⌘,)")
+                    if let onShowAnalytics {
+                        Button("Analytics", systemImage: "chart.bar", action: onShowAnalytics).help("Analytics")
+                            .foregroundStyle(analyticsActive ? JackPalette.accent : JackPalette.muted)
+                    }
                     Spacer()
                     Button("Nuevo agente", systemImage: "plus") { onNewConversation(nil) }.help("Nuevo agente (⌘N)")
                 }
@@ -639,6 +645,13 @@ struct JackSidebar: View {
             }
             .buttonStyle(.plain).foregroundStyle(JackPalette.muted)
             .help("Ajustes (⌘,)")
+            if let onShowAnalytics {
+                Button(action: onShowAnalytics) {
+                    Image(systemName: "chart.bar").font(.system(size: 12.5)).frame(width: 26, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(analyticsActive ? JackPalette.accent : JackPalette.muted)
+                .help("Analytics")
+            }
             Spacer()
         }
         .padding(.horizontal, 8).frame(height: 34)

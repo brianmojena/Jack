@@ -5,6 +5,13 @@ import SwiftUI
 /// Leading inset that aligns agent activity with the text column of agent replies.
 let chatActivityInset: CGFloat = 16
 
+/// Normal only: body size of the conversation text, set in Settings.
+enum TranscriptFont {
+    static let key = "transcriptFontSize"
+    static let defaultSize: Double = 13
+    static let range: ClosedRange<Double> = 11...20
+}
+
 struct ChatMessageRow: View, Equatable {
     let message: ChatMessage
     let provider: ChatProvider
@@ -12,12 +19,15 @@ struct ChatMessageRow: View, Equatable {
     let isStreaming: Bool
     var topSpacing: CGFloat = 0
     var monospaced = true
+    var fontSize: CGFloat = TranscriptFont.defaultSize
     /// Normal's chat: the user's messages in a bubble on the right, the agent's across the left without a marker.
     var bubbles = false
+    /// The whole reply of the finished turn, offered under its last message; nil shows no button.
+    var copyText: String?
 
     private var inset: CGFloat { bubbles ? 0 : chatActivityInset }
     private var design: Font.Design { monospaced ? .monospaced : .default }
-    private var textSize: CGFloat { monospaced ? 12.5 : 13 }
+    private var textSize: CGFloat { monospaced ? fontSize - 0.5 : fontSize }
 
     var body: some View {
         content.padding(.top, topSpacing)
@@ -100,17 +110,20 @@ struct ChatMessageRow: View, Equatable {
     }
 
     private var assistantMessage: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if !bubbles {
-                Circle().fill(Color.primary.opacity(0.85)).frame(width: 6, height: 6)
-                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
-                    .frame(width: 8)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                if !bubbles {
+                    Circle().fill(Color.primary.opacity(0.85)).frame(width: 6, height: 6)
+                        .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 0.5 }
+                        .frame(width: 8)
+                }
+                if message.text.isEmpty, isStreaming {
+                    ProgressView().controlSize(.small)
+                } else {
+                    MarkdownText(text: message.text, fontSize: textSize, design: design)
+                }
             }
-            if message.text.isEmpty, isStreaming {
-                ProgressView().controlSize(.small)
-            } else {
-                MarkdownText(text: message.text, fontSize: textSize, design: design)
-            }
+            if let copyText, !isStreaming { CopyReplyButton(text: copyText) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contextMenu { copyButton(message.text) }
@@ -132,6 +145,26 @@ struct ChatMessageRow: View, Equatable {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(text, forType: .string)
         }
+    }
+}
+
+/// Copies a whole reply, not just the block under the pointer.
+private struct CopyReplyButton: View {
+    let text: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            copied = true
+            Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+        } label: {
+            Label(copied ? "Copiado" : "Copiar respuesta", systemImage: copied ? "checkmark" : "doc.on.doc")
+                .font(.system(size: 11, weight: .medium))
+        }
+        .buttonStyle(.borderless).foregroundStyle(JackPalette.muted)
+        .help("Copiar la respuesta completa del agente")
     }
 }
 

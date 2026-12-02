@@ -13,6 +13,7 @@ struct StartView: View {
 
     @AppStorage("lastNewAgentProvider") private var providerValue = ChatProvider.codex.rawValue
     @AppStorage("transcriptMonospaced") private var monospaced = false
+    @AppStorage(TranscriptFont.key) private var fontSize = TranscriptFont.defaultSize
     @Environment(\.interfaceStyle) private var interfaceStyle
     @State private var model = ""
     @State private var effort = "high"
@@ -97,12 +98,12 @@ struct StartView: View {
             ZStack(alignment: .topLeading) {
                 if message.isEmpty {
                     Text("Escribe a \(provider.title)…")
-                        .font(.system(size: monospaced ? 12.5 : 13, design: monospaced ? .monospaced : .default))
+                        .font(.system(size: monospaced ? fontSize - 0.5 : fontSize, design: monospaced ? .monospaced : .default))
                         .foregroundStyle(JackPalette.faint).padding(.horizontal, 5)
                         .allowsHitTesting(false)
                 }
                 TextEditor(text: $message)
-                    .font(.system(size: monospaced ? 12.5 : 13, design: monospaced ? .monospaced : .default))
+                    .font(.system(size: monospaced ? fontSize - 0.5 : fontSize, design: monospaced ? .monospaced : .default))
                     .scrollContentBackground(.hidden)
                     .writingToolsBehavior(.disabled)
                     .focused($focused)

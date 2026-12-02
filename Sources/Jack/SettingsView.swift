@@ -30,6 +30,7 @@ private struct GeneralSettings: View {
     @AppStorage("delegationEnabled") private var delegationEnabled = true
     @AppStorage("imageGenerationEnabled") private var imageGenerationEnabled = true
     @AppStorage("transcriptMonospaced") private var transcriptMonospaced = false
+    @AppStorage(TranscriptFont.key) private var transcriptFontSize = TranscriptFont.defaultSize
     @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.basic
     @AppStorage(SimulatorSession.lightModeKey) private var simulatorLightMode = true
     @AppStorage(SimulatorSession.idleMinutesKey) private var simulatorIdleMinutes = 10
@@ -95,6 +96,17 @@ private struct GeneralSettings: View {
                 }
                 .pickerStyle(.segmented)
                 Toggle("Conversación con letra monoespaciada", isOn: $transcriptMonospaced)
+                if !store.lightModeEnabled {
+                    LabeledContent("Tamaño de la letra") {
+                        HStack {
+                            Stepper(value: $transcriptFontSize, in: TranscriptFont.range, step: 1) {
+                                Text("\(Int(transcriptFontSize)) pt").monospacedDigit()
+                            }
+                            Button("Restablecer") { transcriptFontSize = TranscriptFont.defaultSize }
+                                .disabled(transcriptFontSize == TranscriptFont.defaultSize)
+                        }
+                    }
+                }
             } header: {
                 Text("Apariencia")
             } footer: {
