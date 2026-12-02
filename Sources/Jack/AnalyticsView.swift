@@ -7,6 +7,22 @@ struct AnalyticsView: View {
     @ObservedObject var store: ChatStore
     @State private var records: [UsageRecord] = []
     @State private var period = Period.week
+    @State private var grouping = Grouping.agent
+    @State private var sortOrder = [KeyPathComparator(\Row.tokens, order: .reverse)]
+
+    enum Grouping: String, CaseIterable, Identifiable {
+        case agent = "Agente", model = "Modelo", chat = "Chat"
+        var id: String { rawValue }
+    }
+
+    struct Row: Identifiable {
+        let name: String
+        let totals: UsageTotals
+        var id: String { name }
+        var tokens: Int { totals.tokens }
+        var cost: Double { totals.costUSD }
+        var turns: Int { totals.turns }
+    }
 
     enum Period: String, CaseIterable, Identifiable {
         case today = "Hoy", week = "7 días", month = "30 días", all = "Todo"
@@ -27,45 +43,64 @@ struct AnalyticsView: View {
         return records.filter { $0.date >= since }
     }
 
+    private func rows(_ records: [UsageRecord]) -> [Row] {
+        let groups: [String: UsageTotals]
+        switch grouping {
+        case .agent: groups = UsageStats.grouped(records) { $0.provider.title }
+        case .model: groups = UsageStats.grouped(records) { $0.model.isEmpty ? "—" : $0.model }
+        case .chat:
+            let titles = Dictionary(store.conversations.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+            groups = UsageStats.grouped(records) { titles[$0.conversationID] ?? "Chat borrado" }
+        }
+        return groups.map { Row(name: $0.key, totals: $0.value) }.sorted(using: sortOrder)
+    }
+
     var body: some View {
         let shown = shown
         let total = UsageStats.totals(shown)
         VStack(spacing: 0) {
             HStack {
-                Text("Analytics").font(.system(size: 15, weight: .semibold))
+                Text("Analytics").font(.title3.weight(.semibold))
                 Spacer()
                 Picker("Periodo", selection: $period) {
                     ForEach(Period.allCases) { Text($0.rawValue).tag($0) }
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 280)
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
             }
             .padding(.horizontal, 20).padding(.vertical, 12)
             Divider()
             if shown.isEmpty {
-                VStack(spacing: 6) {
-                    Image(systemName: "chart.bar").font(.system(size: 26)).foregroundStyle(JackPalette.faint)
-                    Text("Sin consumo registrado").font(.system(size: 13, weight: .semibold))
-                    Text("Cada turno de un agente queda anotado aquí desde la versión 0.4.2.")
-                        .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                ContentUnavailableView("Sin consumo registrado", systemImage: "chart.bar",
+                                       description: Text("Cada turno de un agente queda anotado aquí desde la versión 0.4.2."))
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        HStack(spacing: 10) {
-                            tile("Tokens", Self.compact(total.tokens), "\(Self.compact(total.input)) entrada · \(Self.compact(total.output)) salida")
-                            tile("Coste API", total.costUSD.formatted(.currency(code: "USD")), "estimado por los agentes que lo informan")
-                            tile("Turnos", "\(total.turns)", "\(Set(shown.map(\.conversationID)).count) chats")
-                        }
-                        daily(shown)
-                        breakdown("Por agente", UsageStats.grouped(shown) { $0.provider.title })
-                        breakdown("Por modelo", UsageStats.grouped(shown) { $0.model.isEmpty ? "—" : $0.model })
-                        breakdown("Por chat", UsageStats.grouped(shown) { id in
-                            store.conversations.first { $0.id == id.conversationID }?.title ?? "Chat borrado"
-                        }, limit: 8)
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack(spacing: 12) {
+                        tile("Tokens", Self.compact(total.tokens), "\(Self.compact(total.input)) entrada · \(Self.compact(total.output)) salida")
+                        tile("Coste API", total.costUSD.formatted(.currency(code: "USD")), "según los agentes que lo informan")
+                        tile("Turnos", "\(total.turns)", "\(Set(shown.map(\.conversationID)).count) chats")
                     }
-                    .padding(20)
+                    GroupBox("Tokens por día") { daily(shown).padding(.top, 6) }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Desglose").font(.headline)
+                            Spacer()
+                            Picker("Agrupar por", selection: $grouping) {
+                                ForEach(Grouping.allCases) { Text($0.rawValue).tag($0) }
+                            }
+                            .pickerStyle(.segmented).labelsHidden().fixedSize()
+                        }
+                        Table(rows(shown), sortOrder: $sortOrder) {
+                            TableColumn(grouping.rawValue, value: \.name)
+                            TableColumn("Tokens", value: \.tokens) { Text(Self.compact($0.tokens)).monospacedDigit() }.width(80)
+                            TableColumn("Coste", value: \.cost) { Text($0.cost.formatted(.currency(code: "USD"))).monospacedDigit() }.width(80)
+                            TableColumn("Turnos", value: \.turns) { Text("\($0.turns)").monospacedDigit() }.width(60)
+                        }
+                        .tableStyle(.inset(alternatesRowBackgrounds: true))
+                        .frame(minHeight: 160)
+                    }
+                    .frame(maxHeight: .infinity)
                 }
+                .padding(20)
             }
         }
         .background(JackPalette.canvas)
@@ -73,46 +108,39 @@ struct AnalyticsView: View {
     }
 
     private func tile(_ title: String, _ value: String, _ detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(title).font(.system(size: 11)).foregroundStyle(JackPalette.muted)
-            Text(value).font(.system(size: 22, weight: .semibold).monospacedDigit())
-            Text(detail).font(.system(size: 10.5)).foregroundStyle(JackPalette.faint).lineLimit(1)
+        GroupBox {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value).font(.title.weight(.semibold).monospacedDigit())
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Text(title)
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(JackPalette.panel, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
     }
 
     private func daily(_ records: [UsageRecord]) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Tokens por día").font(.system(size: 12, weight: .semibold))
-            Chart(UsageStats.byDay(records), id: \.day) { day in
-                BarMark(x: .value("Día", day.day, unit: .day), y: .value("Tokens", day.totals.tokens))
-                    .foregroundStyle(JackPalette.accent)
-            }
-            .chartYAxis { AxisMarks { AxisGridLine(); AxisValueLabel() } }
-            .frame(height: 150)
+        let calendar = Calendar.current
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: Date()))!
+        let start = period.since ?? UsageStats.byDay(records).first?.day ?? end
+        return Chart(UsageStats.byDay(records), id: \.day) { day in
+            BarMark(x: .value("Día", day.day, unit: .day), y: .value("Tokens", day.totals.tokens))
+                .foregroundStyle(JackPalette.accent)
+                .cornerRadius(3)
         }
-    }
-
-    private func breakdown(_ title: String, _ groups: [String: UsageTotals], limit: Int = 12) -> some View {
-        let rows = groups.sorted { $0.value.tokens > $1.value.tokens }.prefix(limit)
-        let most = max(rows.first?.value.tokens ?? 1, 1)
-        return VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 12, weight: .semibold))
-            ForEach(Array(rows), id: \.key) { row in
-                HStack(spacing: 10) {
-                    Text(row.key).font(.system(size: 12)).lineLimit(1).frame(width: 200, alignment: .leading)
-                    GeometryReader { proxy in
-                        Capsule().fill(JackPalette.accent.opacity(0.7))
-                            .frame(width: max(3, proxy.size.width * CGFloat(row.value.tokens) / CGFloat(most)), height: 6)
-                            .frame(maxHeight: .infinity, alignment: .center)
-                    }.frame(height: 14)
-                    Text(Self.compact(row.value.tokens)).font(.system(size: 11).monospacedDigit()).frame(width: 56, alignment: .trailing)
-                    Text(row.value.costUSD.formatted(.currency(code: "USD"))).font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(JackPalette.muted).frame(width: 64, alignment: .trailing)
-                }
+        .chartXScale(domain: start...end)
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day)) { _ in
+                AxisValueLabel(format: .dateTime.weekday(.abbreviated).day(), centered: true)
             }
         }
+        .chartYAxis {
+            AxisMarks { value in
+                AxisGridLine()
+                AxisValueLabel { if let n = value.as(Int.self) { Text(Self.compact(n)) } }
+            }
+        }
+        .frame(height: 140)
     }
 
     private static func compact(_ n: Int) -> String { n.formatted(.number.notation(.compactName).precision(.significantDigits(1...3))) }
