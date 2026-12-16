@@ -78,6 +78,8 @@ struct OfficeInterfaceView<Host: OfficeHost, Content: View>: View {
     @State private var actions: OfficeActions?
     /// El puesto cuyo personaje está eligiendo avatar.
     @State private var choosingAvatar: Int?
+    /// Con qué modelo lleva cada puesto su personaje (id del avatar y archivo del mod); lo que no está lleva el suyo de serie.
+    @State private var appliedAvatars: [String: String] = [:]
     @State private var sceneSize = CGSize(width: 1000, height: 700)
     /// El agente (proveedor y modelo) que usará cada persona en su próximo encargo nuevo, por puesto.
     @State private var workerChoice: [String: OfficeAssignments.ModelChoice] = [:]
@@ -103,7 +105,10 @@ struct OfficeInterfaceView<Host: OfficeHost, Content: View>: View {
     private func brain(of slot: OfficeLayout.Slot) -> OfficeBrainChoice? { personas.brain(for: avatars.avatar(for: slot)) }
 
     /// Cómo se llama la persona del puesto: la de su avatar, si tiene personalidad propia; si no, la del puesto.
-    private func name(of slot: OfficeLayout.Slot) -> String { OfficePersonas.persona(forAvatar: avatars.avatar(for: slot))?.name ?? slot.name }
+    private func name(of slot: OfficeLayout.Slot) -> String {
+        let avatar = avatars.avatar(for: slot)
+        return OfficePersonas.persona(forAvatar: avatar, mods: personas.mods)?.name ?? avatars.character(avatar).flatMap { $0.modelURL == nil ? nil : $0.name } ?? slot.name
+    }
 
     var body: some View {
         OfficeSceneView(stage: stage, camera: camera, quality: graphics.quality, measuresFPS: graphics.showFPS, onFPS: { graphics.fps = $0 }, onPick: { tag, _ in if viewing == nil, !chess.humanSeated, !cards.humanSeated { pick(tag.index) } }, onPickNothing: { actions = nil; choosingAvatar = nil; settingUpChess = nil; settingUpCards = nil })
@@ -124,7 +129,8 @@ struct OfficeInterfaceView<Host: OfficeHost, Content: View>: View {
             .overlay(alignment: .top) { screenOverlay }
             .overlay(alignment: .topLeading) { if !sidebarVisible { sidebarButton } }
             .overlay(alignment: .topTrailing) { if viewing == nil { OfficeGraphicsMenu(graphics: graphics) } }
-            .onChange(of: stage.state) { _, _ in sendCommands(); restoreAvatars() }
+            .onChange(of: stage.state) { _, _ in sendCommands(); syncAvatars() }
+            .onChange(of: store.officeMods, initial: true) { _, _ in applyMods() }
             .onChange(of: commands) { _, _ in sendCommands() }
             .onChange(of: store.selectedID) { _, id in
                 // Lo que se elige en la barra lateral abre el chat con la persona que lo lleva.
@@ -670,7 +676,7 @@ struct OfficeInterfaceView<Host: OfficeHost, Content: View>: View {
             let slot = slots[index], avatar = avatars.avatar(for: slot)
             OfficePersonaEditor(
                 name: name(of: slot),
-                thumbnail: OfficeCharacter.all.first { $0.id == avatar }?.thumbnail,
+                thumbnail: avatars.character(avatar)?.thumbnail,
                 originalProfile: personas.defaultProfile(for: avatar),
                 brain: personas.brain(for: avatar),
                 profile: personas.storedProfile(for: avatar) ?? "",
@@ -760,11 +766,28 @@ struct OfficeInterfaceView<Host: OfficeHost, Content: View>: View {
 
     // MARK: - Avatares
 
-    /// Al abrir la oficina, cada puesto se pone el avatar que tenía elegido (si no es el de siempre).
-    private func restoreAvatars() {
+    /// Los personajes y personas de los mods activos (en Light y en el iPhone no hay: solo los de serie).
+    private func applyMods() {
+        let mods = store.officeMods
+        avatars.configure(characters: OfficeCharacter.available(mods: mods.characters), defaults: mods.slotDefaults)
+        personas.mods = mods.personas
+        syncAvatars()
+    }
+
+    /// Pone a cada puesto el modelo que le toca (el elegido, el que da un mod o el de siempre) si no lo lleva ya. Si el modelo de
+    /// un mod no carga, el puesto se queda con el de serie y el error sale con los de personalización.
+    private func syncAvatars() {
         guard stage.state == .ready else { return }
-        for (index, slot) in slots.enumerated() where avatars.avatar(for: slot) != slot.file {
-            Task { await stage.setAvatar(avatars.avatar(for: slot), forSlot: index) }
+        for (index, slot) in slots.enumerated() {
+            let avatar = avatars.avatar(for: slot), modelURL = avatars.character(avatar)?.modelURL
+            let wanted = avatar + "|" + (modelURL?.path ?? ""), original = slot.file + "|"
+            guard appliedAvatars[slot.id, default: original] != wanted else { continue }
+            appliedAvatars[slot.id] = wanted
+            Task {
+                guard let message = await stage.setAvatar(avatar, forSlot: index, modelURL: modelURL) else { return }
+                appliedAvatars[slot.id] = original
+                store.officeReport(message)
+            }
         }
     }
 
@@ -772,7 +795,7 @@ struct OfficeInterfaceView<Host: OfficeHost, Content: View>: View {
         guard slots.indices.contains(index) else { return }
         choosingAvatar = nil
         avatars.choose(avatar, for: slots[index])
-        Task { await stage.setAvatar(avatar, forSlot: index) }
+        syncAvatars()
     }
 
     // MARK: - Ver pantalla
@@ -899,6 +922,7 @@ struct OfficeInterfaceView<Host: OfficeHost, Content: View>: View {
                     if let index = choosingAvatar, slots.indices.contains(index), stage.actors.indices.contains(index),
                        let chest = camera.projectCurrent(stage.actors[index].chestPosition, in: sceneSize) {
                         OfficeAvatarPicker(
+                            characters: avatars.characters,
                             current: avatars.avatar(for: slots[index]),
                             taken: Set(slots.indices.filter { $0 != index }.map { avatars.avatar(for: slots[$0]) }),
                             anchor: chest, bounds: sceneSize,

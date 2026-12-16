@@ -104,6 +104,8 @@ public struct ChatConversation: Identifiable, Codable, Equatable {
     public var pendingClaudeHistory: Bool? = nil
     /// Runs this agent on another machine over SSH instead of locally. Only Claude Code supports it.
     public var remote: ChatRemoteEndpoint? = nil
+    /// The Jack Bot agent this conversation belongs to; such chats live in Jack Bot, not in the sidebar.
+    public var botAgentID: UUID? = nil
     public init(id: UUID = UUID(), title: String = "Nuevo agente", projectPath: String, provider: ChatProvider = .codex, model: String? = nil, effort: String = "high", sessionID: String? = nil, messages: [ChatMessage] = [], updatedAt: Date = Date()) {
         self.id = id; self.title = title; self.projectPath = projectPath; self.provider = provider; self.model = model ?? provider.defaultModel; self.effort = effort; self.sessionID = sessionID; self.messages = messages; self.updatedAt = updatedAt
     }
@@ -122,7 +124,7 @@ public extension ChatConversation {
 /// A reverse tunnel lets the remote agent reach Jack's delegation tools.
 /// Without `remotePath` Jack discovers the remote projects itself, like it
 /// does locally, from what the user asks about.
-public struct ChatRemoteEndpoint: Codable, Equatable {
+public struct ChatRemoteEndpoint: Codable, Equatable, Sendable {
     /// SSH destination: `user@host`, an IP or a `~/.ssh/config` alias.
     public var destination: String
     /// SSH port; nil uses the default (22).
@@ -148,6 +150,7 @@ public struct ChatRunMode: Identifiable, Equatable {
     public init(id: String, title: String) { self.id = id; self.title = title }
     /// Claude Code's `bypassPermissions`: runs every tool without asking. Offered only by the Normal
     /// window, after a confirmation, and never part of the Shift+Tab cycle.
+    public static let codexUnrestricted = ChatRunMode(id: "unrestricted", title: "Sin restricciones")
     public static let bypass = ChatRunMode(id: "bypassPermissions", title: "Bypass")
     public static func choices(for provider: ChatProvider) -> [ChatRunMode] {
         switch provider {
@@ -328,6 +331,7 @@ public enum JackCommandCatalog {
         .init(name: "revisar", description: "Revisa los cambios del proyecto", argumentHint: "instrucciones opcionales"),
         .init(name: "presupuesto", description: "Avisa al acercarse al presupuesto de tokens", argumentHint: "20000 | off"),
         .init(name: "comandos", description: "Lista, crea o elimina plantillas personales", argumentHint: "crear nombre texto | eliminar nombre"),
+        .init(name: "flujo", description: "Encadena agentes por rol con revisiones y tu aprobación final", argumentHint: "tarea | plantilla | aplicar | descartar | parar"),
         .init(name: "mod", description: "Crea, instala o lista mods con el agente de código", argumentHint: "crear descripción | instalar ruta.json | listar")
     ]
     public static let defaults: [JackCommandTemplate] = [

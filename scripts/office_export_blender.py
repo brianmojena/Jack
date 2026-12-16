@@ -21,9 +21,9 @@ from mathutils import Vector
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(bpy.data.filepath))) if bpy.data.filepath else ""
 STAGING = os.environ.get("OFFICE_STAGING", "/tmp/office_export")
-CHARACTERS = {"REMY": "CHAR_REMY_rig", "CH31": "CHAR_CH31_rig", "GIRL": "CHAR_GIRL_rig", "DEADPOOL": "CHAR_DEADPOOL_rig", "LAMINE": "CHAR_LAMINE_rig", "FRANKLIN": "CHAR_FRANKLIN_rig"}
+CHARACTERS = {"REMY": "CHAR_REMY_rig", "CH31": "CHAR_CH31_rig", "GIRL": "CHAR_GIRL_rig"}
 # Giro (en grados, sobre el eje vertical) con que se exporta cada personaje cuyo esqueleto de Mixamo viene girado de fábrica.
-YAW = {"FRANKLIN": 180}
+YAW = {}
 CHAIRS = {"PROP_gaming_chair_02": (0, -1), "PROP_gaming_chair_03": (0, -1), "PROP_gaming_chair": (1, 0)}
 CHAIR_PULL = 1.5
 # El cristal del espejo no se exporta: la app lo dibuja ella misma, con el reflejo de la sala (ver OfficeMirror).
@@ -40,13 +40,12 @@ LIGHT_RATIOS = {
     "WORKSTATION_01": 0.35, "WORKSTATION_02": 0.35, "WORKSTATION_03": 0.35,
     "COFFEE": 0.2, "PROP_lang_logos": 0.5, "PROP_sofa": 0.5,
     "PROP_plant_big": 0.5, "PROP_plant_big_2": 0.5, "PROP_table_plant": 0.3,
-    "CHAR_LAMINE_rig": 0.4,
 }
 # Los tramos de nombre de las mallas que no se aligeran nunca (el vapor es una malla animada y las caras se ven de cerca).
 LIGHT_KEEP = ("steam", "face", "glass", "screen")
 LIGHT_MIN_TRIS = 1500
-# Las botas de Lamine pesan 36.000 triángulos y apenas se ven.
-LIGHT_MESH_RATIOS = {"CHAR_LAMINE_boot": 0.2}
+# Mallas sueltas de un personaje que pesan mucho y apenas se ven (nombre de la malla: ratio); ninguna de momento.
+LIGHT_MESH_RATIOS = {}
 
 # La luz horneada (scripts/office_bake_lighting.py): el atlas de cada objeto, su mapa de UV y la carpeta de los atlas.
 BAKED_PROP = "office_bake"

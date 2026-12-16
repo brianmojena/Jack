@@ -12,8 +12,8 @@ struct StartView: View {
     var presetModel: String? = nil
 
     @AppStorage("lastNewAgentProvider") private var providerValue = ChatProvider.codex.rawValue
-    @AppStorage("transcriptMonospaced") private var monospaced = true
-    @Environment(\.interfaceStyle) private var interfaceStyle
+    @AppStorage("transcriptMonospaced") private var monospaced = false
+    @AppStorage(TranscriptFont.key) private var fontSize = TranscriptFont.defaultSize
     @State private var model = ""
     @State private var effort = "high"
     @State private var initializedEffort = false
@@ -30,6 +30,7 @@ struct StartView: View {
     @State private var remoteDestination = LastRemote.destination
     @State private var remotePath = LastRemote.path
     @State private var showingRemote = false
+    @State private var importingRemoteSessions = false
     /// The folder chosen by hand. Nil: Jack finds it from the message.
     @State private var folder: String?
     @FocusState private var focused: Bool
@@ -48,7 +49,6 @@ struct StartView: View {
     private var efforts: [String] { store.supportedEfforts(provider: provider, model: selectedModel) }
     private var hasMessage: Bool { !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     private var canSend: Bool { hasMessage && (provider != .stellar || !selectedModel.isEmpty) }
-    private var ice: Bool { interfaceStyle == .ice }
     /// A remote agent's folder lives on the other machine, so the Mac's folder only applies to local agents.
     private var folderUsed: String? { remoteEnabled && provider == .claude ? nil : folder }
 
@@ -56,14 +56,15 @@ struct StartView: View {
         VStack(spacing: 0) {
             Spacer()
             VStack(spacing: 8) {
-                Text("¿En qué te ayudo?").font(.system(size: 24, weight: .medium))
+                Text("¿En qué te ayudo?").font(.system(size: 28, weight: .semibold))
                 Text(folderUsed.map { "Trabajaré en \(($0 as NSString).abbreviatingWithTildeInPath)." } ?? "Dime qué quieres hacer. Encontraré el proyecto por ti, o elige la carpeta tú.")
                     .font(.system(size: 13)).foregroundStyle(JackPalette.muted)
                     .lineLimit(2).multilineTextAlignment(.center)
             }
             .padding(24)
+            .modifier(JackEntrance())
             Spacer()
-            composer
+            composer.modifier(JackEntrance(delay: 0.06))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .jackSurface(.canvas)
@@ -97,12 +98,12 @@ struct StartView: View {
             ZStack(alignment: .topLeading) {
                 if message.isEmpty {
                     Text("Escribe a \(provider.title)…")
-                        .font(.system(size: monospaced ? 12.5 : 13, design: monospaced ? .monospaced : .default))
+                        .font(.system(size: monospaced ? fontSize - 0.5 : fontSize, design: monospaced ? .monospaced : .default))
                         .foregroundStyle(JackPalette.faint).padding(.horizontal, 5)
                         .allowsHitTesting(false)
                 }
                 TextEditor(text: $message)
-                    .font(.system(size: monospaced ? 12.5 : 13, design: monospaced ? .monospaced : .default))
+                    .font(.system(size: monospaced ? fontSize - 0.5 : fontSize, design: monospaced ? .monospaced : .default))
                     .scrollContentBackground(.hidden)
                     .writingToolsBehavior(.disabled)
                     .focused($focused)
@@ -114,22 +115,17 @@ struct StartView: View {
                         return .handled
                     }
             }
-            .frame(minHeight: 18, maxHeight: 200)
+            .frame(minHeight: 36, maxHeight: 220)
             .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
                 NewAgentProviderButton(provider: providerBinding, localModels: store.localModels)
-                modelPicker
+                modelPicker.foregroundStyle(JackPalette.accent)
                 if !efforts.isEmpty {
-                    Menu {
-                        ForEach(efforts, id: \.self) { option in
-                            Button { effort = option } label: {
-                                if effort == option { Label(ChatModelChoice.effortTitle(option), systemImage: "checkmark") }
-                                else { Text(ChatModelChoice.effortTitle(option)) }
-                            }
-                        }
-                    } label: { Text(ChatModelChoice.effortTitle(effort)) }
-                    .menuStyle(.borderlessButton).fixedSize().help("Esfuerzo de razonamiento")
+                    EffortPopupButton(stops: efforts.map { EffortSlider.Stop(id: $0, title: ChatModelChoice.effortTitle($0)) },
+                                      selected: efforts.firstIndex(of: effort) ?? 0, disabled: false, footer: "Se usa al empezar el agente") { stop in
+                        if let id = stop.id { effort = id }
+                    }
                 }
                 if !(remoteEnabled && provider == .claude) { folderMenu }
                 Spacer(minLength: 8)
@@ -137,14 +133,14 @@ struct StartView: View {
                     Button(action: onResumeClaude) {
                         Image(systemName: "clock.arrow.circlepath").frame(width: 24, height: 24)
                     }
-                    .buttonStyle(.plain).help("Retomar una sesión de Claude Code (⇧⌘R)")
+                    .buttonStyle(.jackPress).help("Retomar una sesión de Claude Code (⇧⌘R)")
                 }
                 if provider == .claude {
                     Button { showingRemote.toggle() } label: {
                         Image(systemName: remoteEnabled ? "server.rack.fill" : "server.rack")
                             .frame(width: 24, height: 24)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.jackPress)
                     .foregroundStyle(remoteEnabled ? JackPalette.accent : JackPalette.muted)
                     .help(remoteEnabled ? "Remoto: \(remoteDestination)" : "Ejecutar en otra máquina por SSH")
                     .accessibilityLabel("Agente remoto por SSH")
@@ -155,6 +151,12 @@ struct StartView: View {
                                 .font(.system(size: 12))
                             if remoteEnabled {
                                 RemoteEndpointForm(destination: $remoteDestination, remotePath: $remotePath)
+                                Button("Traer sesiones de Claude Code de esa máquina…", systemImage: "arrow.down.circle") {
+                                    showingRemote = false
+                                    importingRemoteSessions = true
+                                }
+                                .font(.system(size: 12)).buttonStyle(.link)
+                                .disabled(remoteEndpoint(enabled: true, destination: remoteDestination, remotePath: "") == nil)
                             }
                             Text("Vacía la carpeta para que Jack la detecte sola al leer tu mensaje. Necesita acceso por clave SSH y `claude` instalado en la otra máquina.")
                                 .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
@@ -165,27 +167,22 @@ struct StartView: View {
                     }
                 }
                 Button(action: start) {
-                    Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
-                        .foregroundStyle(canSend ? .white : JackPalette.faint)
-                        .frame(width: 24, height: 24)
-                        .background(canSend ? JackPalette.accent : JackPalette.panelStrong,
-                                    in: RoundedRectangle(cornerRadius: ice ? 12 : 6, style: .continuous))
+                    ComposerSendIcon(enabled: canSend)
                 }
-                .buttonStyle(.plain).disabled(!canSend)
+                .buttonStyle(.jackPress(radius: 12)).disabled(!canSend)
                 .help("Enviar (Enter)").accessibilityLabel("Enviar")
             }
             .font(.system(size: 11, weight: .medium)).foregroundStyle(JackPalette.muted)
         }
-        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
-        .jackGlass(in: RoundedRectangle(cornerRadius: ice ? 18 : 8, style: .continuous), basic: JackPalette.panel)
-        .overlay {
-            if !ice {
-                RoundedRectangle(cornerRadius: JackPalette.radius(8), style: .continuous)
-                    .strokeBorder(focused ? JackPalette.accent.opacity(0.45) : JackPalette.hairline, lineWidth: JackPalette.borderWidth(1))
+        .modifier(JackComposerBox(focused: focused))
+        .sheet(isPresented: $importingRemoteSessions) {
+            if let machine = remoteEndpoint(enabled: true, destination: remoteDestination, remotePath: "") {
+                ClaudeImportSheet(imported: Set(store.conversations.compactMap { $0.provider == .claude ? $0.sessionID : nil }), remote: machine) { sessions in
+                    store.importClaudeSessions(sessions, remote: machine)
+                    importingRemoteSessions = false
+                } onCancel: { importingRemoteSessions = false }
             }
         }
-        .frame(maxWidth: MainWindowView.columnWidth).frame(maxWidth: .infinity)
-        .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 12)
     }
 
     /// Project folders the user worked in lately, most recent first.

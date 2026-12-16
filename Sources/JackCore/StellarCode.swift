@@ -495,19 +495,21 @@ final class StellarChatDriver: ChatDriver {
     private func loop(_ conversation: ChatConversation, prompt: String, onEvent: @escaping @MainActor (ChatEvent) -> Void) async throws {
         deliveredInstructions.removeAll()
         rootInstructionsUnavailable = !energySaving && StellarInstructions.rootIsUnavailable(projectPath: conversation.projectPath)
-        guard let (server, model) = StellarModels.resolve(conversation.model, allowOllamaName: !energySaving) else {
+        guard var (server, model) = StellarModels.resolve(conversation.model, allowOllamaName: !energySaving) else {
             if energySaving {
                 throw StellarError.message(conversation.model.isEmpty ? "Elige un modelo local para Stellar Code." : "«\(conversation.model)» no es un modelo local de Stellar Code.")
             }
             throw StellarError.message(conversation.model.isEmpty ? "Elige un modelo local o vincula uno de Ollama Cloud para Stellar Code." : "«\(conversation.model)» no es un identificador válido de modelo Stellar.")
         }
         if server.api == .ollama { try StellarModels.requireCloudAllowed(name: model, includeCloud: !energySaving) }
+        if server.isRemoteAPI, energySaving { throw StellarError.message("La API remota solo está disponible en modo Normal.") }
+        server.reasoningEffort = conversation.effort
         try await prepareServer(server, model)
         var info: StellarModel?
         if server.api == .ollama {
             info = try await inspectSelectedModel(model, !energySaving)
         } else {
-            info = (try? await StellarModels.models(on: server, includeCloud: false))?.first { $0.name == model }
+            info = (try? await StellarModels.models(on: server, includeCloud: server.isRemoteAPI))?.first { $0.name == model }
         }
         guard server.api != .ollama || info != nil else { throw StellarError.message("Ollama no tiene el modelo \(model). Vincúlalo desde Ollama y vuelve a elegirlo.") }
         try Task.checkCancellation()
@@ -515,7 +517,9 @@ final class StellarChatDriver: ChatDriver {
         activeModelIsCloud = info?.isCloud == true
         defer { activeModelIsCloud = false }
         let useTools = info?.tools ?? true
-        let contextLength = min(info?.contextLength ?? Int.max, (UserDefaults.standard.object(forKey: StellarServer.contextLengthKey) as? Int) ?? StellarServer.defaultContextLength)
+        // The local limit protects this Mac's memory; a remote API uses its own window.
+        let localLimit = (UserDefaults.standard.object(forKey: StellarServer.contextLengthKey) as? Int) ?? StellarServer.defaultContextLength
+        let contextLength = server.isRemoteAPI ? info?.contextLength ?? localLimit : min(info?.contextLength ?? Int.max, localLimit)
 
         let sessionID = conversation.sessionID.flatMap { $0.isEmpty ? nil : $0 } ?? UUID().uuidString
         if conversation.sessionID != sessionID { onEvent(.session(sessionID)) }
@@ -767,6 +771,10 @@ enum StellarAside {
             throw StellarError.message(allowCloud ? "Elige un modelo local o vincula uno de Ollama Cloud para Stellar Code." : "Elige un modelo local para Stellar Code.")
         }
         let cloudIsAllowed = { cloudAllowed?() ?? allowCloud }
+        if server.isRemoteAPI {
+            guard cloudIsAllowed() else { throw StellarError.message("La API remota solo está disponible en modo Normal.") }
+            cloudModelResolved?()
+        }
         if server.api == .ollama {
             try StellarModels.requireCloudAllowed(name: model, includeCloud: cloudIsAllowed())
             if StellarModels.isCloud(name: model, metadata: [:]) { cloudModelResolved?() }

@@ -20,7 +20,7 @@ func remoteEndpoint(enabled: Bool, destination: String, remotePath: String) -> C
     let path = remotePath.trimmingCharacters(in: .whitespacesAndNewlines)
     guard enabled,
           !destination.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-          path.isEmpty || path.hasPrefix("/") else { return nil }
+          path.isEmpty || path == "~" || path.hasPrefix("/") else { return nil }
     return ChatRemoteEndpoint(destination: destination.trimmingCharacters(in: .whitespacesAndNewlines),
                               remotePath: path.isEmpty ? nil : path)
 }
@@ -70,6 +70,11 @@ struct RemoteEndpointForm: View {
                     Text("Carpeta remota").font(.system(size: 12)).foregroundStyle(JackPalette.muted)
                     TextField("Automática", text: $remotePath)
                         .textFieldStyle(.roundedBorder).frame(width: 200)
+                }
+                GridRow {
+                    Color.clear.frame(width: 1, height: 1)
+                    Button(remotePath == "~" ? "Sin carpeta: ~ de esa máquina" : "Sin carpeta (usar ~)", systemImage: "house") { remotePath = remotePath == "~" ? "" : "~" }
+                        .font(.system(size: 11)).buttonStyle(.link)
                 }
             }
             VStack(alignment: .leading, spacing: 3) {

@@ -70,3 +70,48 @@ struct IceWindowChrome: NSViewRepresentable {
         }
     }
 }
+
+/// Drops a window's content while it is closed. macOS keeps the Settings window alive, and on macOS 27 SwiftUI
+/// keeps one observation per redraw of a grouped form, so a hidden Settings window grew with every agent event.
+struct ReleasedWhenClosed<Content: View>: View {
+    @ViewBuilder let content: Content
+    @State private var open = true
+    @State private var size = CGSize.zero
+
+    var body: some View {
+        Group {
+            if open {
+                content.onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+            } else {
+                // The same size, so the window does not move or jump when it comes back.
+                Color.clear.frame(width: size.width, height: size.height)
+            }
+        }
+        .background(WindowOpenState(open: $open))
+    }
+}
+
+private struct WindowOpenState: NSViewRepresentable {
+    @Binding var open: Bool
+    func makeNSView(context: Context) -> StateView { StateView() }
+    func updateNSView(_ view: StateView, context: Context) { view.changed = { open = $0 } }
+
+    final class StateView: NSView {
+        var changed: (Bool) -> Void = { _ in }
+        private var observers: [NSObjectProtocol] = []
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
+            guard let window else { return }
+            observers = [(NSWindow.willCloseNotification, false), (NSWindow.didBecomeKeyNotification, true)].map { name, value in
+                NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.changed(value) }
+                }
+            }
+        }
+
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    }
+}

@@ -24,6 +24,13 @@ struct SidebarRowModel: Identifiable, Equatable {
     /// Shown when the row is listed away from its parent in another space.
     var parentTitle: String? = nil
     var depth = 0
+    /// A plain permission request waiting for the user, answerable from the sidebar.
+    var approval: SidebarApproval? = nil
+}
+
+struct SidebarApproval: Equatable {
+    let id: String
+    let title: String
 }
 
 enum SidebarProjectSort: String, CaseIterable, Identifiable, Hashable {
@@ -179,17 +186,23 @@ struct JackSidebar: View {
     let onHide: () -> Void
     /// Bumped by ⌘F to focus the search field.
     let searchRequest: Int
-    /// Opens Automations mode; nil hides the entry.
-    var onShowAutomations: (() -> Void)? = nil
-    var automationsActive = false
+    /// Opens Jack Bot mode; nil hides the entry.
+    var onShowBot: (() -> Void)? = nil
+    var botActive = false
     var onShowArtifacts: (() -> Void)? = nil
     var artifactsActive = false
+    var onShowAnalytics: (() -> Void)? = nil
+    var analyticsActive = false
+    var onShowSSH: (() -> Void)? = nil
+    var sshActive = false
     var onShowOffice: (() -> Void)? = nil
     var officeActive = false
     var onShowClaudeCloud: (() -> Void)? = nil
     var claudeCloudActive = false
     var onShowClaudeChat: (() -> Void)? = nil
     var claudeChatActive = false
+    /// Answers a permission request from the "Necesita atención" section: conversation, approval id, allow.
+    var onRespond: ((UUID, String, Bool) -> Void)? = nil
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     /// Folded spaces, stored as newline-separated project paths.
@@ -262,25 +275,25 @@ struct JackSidebar: View {
             header
             VStack(spacing: 1) {
                 navButton("square.and.pencil", "Nuevo agente", shortcut: "⌘N") { onNewConversation(nil) }
-                if let onShowAutomations {
-                    navButton("clock.arrow.2.circlepath", "Automatizaciones", shortcut: "", action: onShowAutomations)
-                        .background(automationsActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                if let onShowBot {
+                    navButton("person.2.wave.2", "Jack Bot", shortcut: "", action: onShowBot)
+                        .background(botActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowClaudeCloud {
                     navButton("cloud", "Claude Code Cloud", shortcut: "", action: onShowClaudeCloud)
-                        .background(claudeCloudActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(claudeCloudActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowClaudeChat {
                     navButton("bubble.left.and.bubble.right", "Claude Chat", shortcut: "", action: onShowClaudeChat)
-                        .background(claudeChatActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(claudeChatActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowArtifacts {
                     navButton("square.stack.3d.up", "Artefactos", shortcut: "", action: onShowArtifacts)
-                        .background(artifactsActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(artifactsActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowOffice {
                     navButton("building.2.crop.circle", "Oficina", shortcut: "", action: onShowOffice)
-                        .background(officeActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(officeActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 searchField
             }
@@ -349,28 +362,36 @@ struct JackSidebar: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 2) {
-                if let onShowAutomations {
-                    navButton("clock.arrow.2.circlepath", "Automatizaciones", shortcut: "", action: onShowAutomations)
-                        .background(automationsActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                if let onShowBot {
+                    navButton("person.2.wave.2", "Jack Bot", shortcut: "", action: onShowBot)
+                        .background(botActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowClaudeCloud {
                     navButton("cloud", "Claude Code Cloud", shortcut: "", action: onShowClaudeCloud)
-                        .background(claudeCloudActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(claudeCloudActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowClaudeChat {
                     navButton("bubble.left.and.bubble.right", "Claude Chat", shortcut: "", action: onShowClaudeChat)
-                        .background(claudeChatActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(claudeChatActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowArtifacts {
                     navButton("square.stack.3d.up", "Artefactos", shortcut: "", action: onShowArtifacts)
-                        .background(artifactsActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(artifactsActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 if let onShowOffice {
                     navButton("building.2.crop.circle", "Oficina", shortcut: "", action: onShowOffice)
-                        .background(officeActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6)))
+                        .background(officeActive ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8)))
                 }
                 HStack {
                     SettingsLink { Label("Ajustes", systemImage: "gearshape") }.help("Ajustes (⌘,)")
+                    if let onShowAnalytics {
+                        Button("Analytics", systemImage: "chart.bar", action: onShowAnalytics).help("Analytics")
+                            .foregroundStyle(analyticsActive ? JackPalette.accent : JackPalette.muted)
+                    }
+                    if let onShowSSH {
+                        Button("SSH", systemImage: "server.rack", action: onShowSSH).help("Trabajar en otra máquina por SSH")
+                            .foregroundStyle(sshActive ? JackPalette.accent : JackPalette.muted)
+                    }
                     Spacer()
                     Button("Nuevo agente", systemImage: "plus") { onNewConversation(nil) }.help("Nuevo agente (⌘N)")
                 }
@@ -397,7 +418,7 @@ struct JackSidebar: View {
                 Image(systemName: "sidebar.left").font(.system(size: 13, weight: .regular))
                     .frame(width: 26, height: 24).contentShape(Rectangle())
             }
-            .buttonStyle(.plain).foregroundStyle(JackPalette.muted)
+            .buttonStyle(.jackPress).foregroundStyle(JackPalette.muted)
             .help("Ocultar la barra lateral (⌃⌘S)")
         }
         // Room for the window's traffic lights.
@@ -415,10 +436,10 @@ struct JackSidebar: View {
                 Text(shortcut).font(.system(size: 10.5)).foregroundStyle(JackPalette.faint)
             }
             .foregroundStyle(JackPalette.secondaryText)
-            .padding(.horizontal, 8).frame(height: 27)
+            .padding(.horizontal, 8).frame(height: 30)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.jackPress)
     }
 
     private var searchField: some View {
@@ -435,14 +456,19 @@ struct JackSidebar: View {
                 Text("⌘F").font(.system(size: 10.5)).foregroundStyle(JackPalette.faint)
             }
         }
-        .padding(.horizontal, 8).frame(height: 27)
-        .background(searchFocused ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6), style: .continuous))
+        .padding(.horizontal, 8).frame(height: 30)
+        .background(searchFocused ? JackPalette.selection : JackPalette.panel, in: RoundedRectangle(cornerRadius: JackPalette.radius(8), style: .continuous))
     }
 
     private func list(now: Date) -> some View {
         let sections = sections(for: filtered)
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 1) {
+                let attention = onRespond == nil ? [] : filtered.filter { $0.approval != nil }
+                if !attention.isEmpty {
+                    sectionLabel("Necesita atención", count: attention.count, tint: JackPalette.amber)
+                    ForEach(attention) { row in attentionRow(row, now: now) }
+                }
                 if !sections.pinned.isEmpty {
                     sectionLabel("Fijados", count: sections.pinned.count)
                     ForEach(sections.pinned) { row in rowView(row, showProject: true, now: now) }
@@ -536,12 +562,33 @@ struct JackSidebar: View {
         .help("Organizar proyectos: \(projectSort.title)")
     }
 
+    /// The row plus the question and its answer buttons, so a permission needs no trip to the chat.
+    private func attentionRow(_ row: SidebarRowModel, now: Date) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            rowView(row, showProject: true, now: now)
+            if let approval = row.approval {
+                Text(approval.title).font(.system(size: 11)).foregroundStyle(JackPalette.muted).lineLimit(2).padding(.leading, 38).padding(.trailing, 8)
+                HStack(spacing: 6) {
+                    Button("Denegar") { onRespond?(row.id, approval.id, false) }
+                        .buttonStyle(.jackPress(radius: 10)).font(.system(size: 11)).padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(JackPalette.panelStrong, in: Capsule())
+                    Button("Permitir") { onRespond?(row.id, approval.id, true) }
+                        .buttonStyle(.plain).font(.system(size: 11, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 9).padding(.vertical, 3)
+                        .background(JackPalette.accent, in: Capsule())
+                }
+                .padding(.leading, 38).padding(.bottom, 4)
+            }
+        }
+        .padding(.vertical, 2)
+        .background(JackPalette.amber.opacity(0.07), in: RoundedRectangle(cornerRadius: JackPalette.radius(8), style: .continuous))
+    }
+
     private func rowView(_ row: SidebarRowModel, showProject: Bool, now: Date) -> some View {
         Button { onSelect(row.id) } label: {
             SidebarRow(row: row, showProject: showProject, selected: row.id == selectedID, age: compactAge(row.updatedAt, now: now))
                 .equatable()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.jackPress)
         .onDrag { AgentDrag.provider(row.id) }
         .contextMenu { rowMenu(row) }
     }
@@ -604,6 +651,20 @@ struct JackSidebar: View {
             }
             .buttonStyle(.plain).foregroundStyle(JackPalette.muted)
             .help("Ajustes (⌘,)")
+            if let onShowAnalytics {
+                Button(action: onShowAnalytics) {
+                    Image(systemName: "chart.bar").font(.system(size: 12.5)).frame(width: 26, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(analyticsActive ? JackPalette.accent : JackPalette.muted)
+                .help("Analytics")
+            }
+            if let onShowSSH {
+                Button(action: onShowSSH) {
+                    Image(systemName: "server.rack").font(.system(size: 12.5)).frame(width: 26, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).foregroundStyle(sshActive ? JackPalette.accent : JackPalette.muted)
+                .help("Trabajar en otra máquina por SSH")
+            }
             Spacer()
         }
         .padding(.horizontal, 8).frame(height: 34)
@@ -841,10 +902,10 @@ private struct ProjectRow: View {
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(JackPalette.faint)
                     .rotationEffect(.degrees(expanded ? 90 : 0))
             }
-            .padding(.horizontal, 8).frame(height: 28)
+            .padding(.horizontal, 8).frame(height: 30)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.jackPress)
         .padding(.top, 4)
         .help(path)
         .contextMenu {
@@ -904,9 +965,9 @@ struct SidebarRow: View, Equatable {
                     .padding(.leading, row.depth > 0 ? 55 : 38)
             }
         }
-        .padding(.leading, native ? CGFloat(row.depth) * 4 : 18 + CGFloat(row.depth) * 4).padding(.trailing, native ? 0 : 8).padding(.vertical, native ? 3 : 5)
+        .padding(.leading, native ? CGFloat(row.depth) * 4 : 18 + CGFloat(row.depth) * 4).padding(.trailing, native ? 0 : 8).padding(.vertical, native ? 3 : 7)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(selected && !native ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6), style: .continuous))
+        .background(selected && !native ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(8), style: .continuous))
         .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityValue(row.status.title)

@@ -2,6 +2,38 @@ import XCTest
 @testable import JackCore
 
 final class StellarCodeTests: XCTestCase {
+    func testRemoteAPIListsEveryModelAsCloud() {
+        let defaults = UserDefaults(suiteName: "stellar-api-test")!
+        defaults.removePersistentDomain(forName: "stellar-api-test")
+        defaults.set("manual", forKey: StellarServer.apiModelKey)
+        let server = StellarServer(id: StellarServer.apiID, title: "API", baseURL: "https://api.example.com", api: .openai)
+        let models = StellarModels.remoteModels(from: ["data": [["id": "b", "context_length": 1000], ["id": "a"], ["id": "text-embed"]]], server: server, defaults: defaults)
+        XCTAssertEqual(models.map(\.name), ["a", "b", "manual"])
+        XCTAssertEqual(models.map(\.contextLength), [StellarServer.defaultAPIContextLength, 1000, StellarServer.defaultAPIContextLength])
+        XCTAssertTrue(models.allSatisfy(\.isCloud))
+    }
+
+    func testSubQSendsEffortWithoutStoringAndHidesSnap() {
+        var server = StellarServer(id: StellarServer.apiID, title: "API", baseURL: "https://api.subq.ai", api: .openai)
+        server.reasoningEffort = "max"
+        let body = StellarClient.requestPayload(server: server, model: "subq-savant-1.4", messages: [], tools: nil, contextLength: 1).body
+        XCTAssertEqual(body["reasoning_effort"] as? String, "max")
+        XCTAssertEqual(body["store"] as? Bool, false)
+        XCTAssertNil(body["temperature"])
+        let models = StellarModels.remoteModels(from: ["data": [["id": "subq-snap-1.2"], ["id": "subq-savant-1.4"]]], server: server, defaults: UserDefaults(suiteName: "stellar-subq-test")!)
+        XCTAssertEqual(models.map(\.name), ["subq-savant-1.4"])
+        XCTAssertEqual(models.first?.efforts, ["low", "high", "max"])
+        server.baseURL = "https://api.example.com"
+        XCTAssertNil(StellarClient.requestPayload(server: server, model: "x", messages: [], tools: nil, contextLength: 1).body["reasoning_effort"])
+    }
+
+    func testRemoteAPIAcceptsOnlyHTTPS() throws {
+        XCTAssertEqual(StellarServer.apiBaseURL(" https://api.example.com/v1/ "), "https://api.example.com")
+        XCTAssertNil(StellarServer.apiBaseURL("http://api.example.com"))
+        let insecure = StellarServer(id: StellarServer.apiID, title: "API", baseURL: "http://api.example.com", api: .openai)
+        XCTAssertThrowsError(try StellarHTTP.request(insecure, path: "/v1/models", timeout: 1))
+    }
+
     func testOnlyLocalServersAreAllowed() {
         for local in ["http://127.0.0.1:11434", "http://localhost:8080", "http://mac-studio.local:1234", "http://192.168.1.20:8000", "http://10.0.0.5", "http://172.20.1.1"] {
             XCTAssertTrue(StellarServer.isLocal(URL(string: local)!), local)

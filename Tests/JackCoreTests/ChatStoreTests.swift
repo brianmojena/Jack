@@ -1091,4 +1091,28 @@ final class ChatStoreTests: XCTestCase {
         XCTAssertEqual(messages.first { $0.id == "t" }?.detail, "file.swift\nline one\nline two")
         XCTAssertEqual(messages.first { $0.id == "t" }?.status, "completed")
     }
+
+    @MainActor func testTokenEventsFeedTheUsageLedgerAsSpentDeltasAndLightWritesNothing() async throws {
+        let (store, _, folder, drivers) = fixture()
+        defer { store.shutdown(); try? FileManager.default.removeItem(at: folder) }
+        let id = try XCTUnwrap(store.create(projectPath: NSTemporaryDirectory(), provider: .codex))
+        store.send("hola", to: id); await settle()
+        let driver = try XCTUnwrap(drivers().first)
+        driver.callback?(.tokens(ChatTokenUsage(input: 100, output: 10)))
+        driver.callback?(.tokens(ChatTokenUsage(input: 150, output: 30)))
+        driver.finish(); await settle()
+        let records = store.usageLedger.load()
+        XCTAssertEqual(records.map(\.input), [100, 50], "Codex informa totales: se anota lo gastado entre lecturas")
+        XCTAssertEqual(records.map(\.output), [10, 20])
+        XCTAssertEqual(Set(records.map(\.provider)), [.codex]); XCTAssertEqual(Set(records.map(\.conversationID)), [id])
+
+        let (light, _, lightFolder, lightDrivers) = fixture(lightMode: true)
+        defer { light.shutdown(); try? FileManager.default.removeItem(at: lightFolder) }
+        let lightID = try XCTUnwrap(light.create(projectPath: NSTemporaryDirectory(), provider: .codex))
+        light.send("hola", to: lightID); await settle()
+        XCTAssertNotNil(lightDrivers().first?.callback, "el evento debe llegar de verdad a Light")
+        lightDrivers().first?.callback?(.tokens(ChatTokenUsage(input: 5, output: 5)))
+        lightDrivers().first?.finish(); await settle()
+        XCTAssertEqual(light.usageLedger.load(), [], "Light no escribe el historial de consumo")
+    }
 }

@@ -3,13 +3,13 @@
 Uso (el .blend se guarda al terminar):
 
     blender -b Resources/Office/Office.blend --python scripts/office_add_character.py -- \\
-        DEADPOOL ~/Downloads/personaje.fbx ~/Downloads/textura.png GIRL
+        NUEVO ~/Downloads/personaje.fbx ~/Downloads/textura.png GIRL
 
     blender -b Resources/Office/Office.blend --python scripts/office_add_character.py -- \\
-        LAMINE ~/Downloads/lamine.fbx ~/Downloads/carpeta-de-texturas GIRL --drop mouth,otra_malla
+        NUEVO ~/Downloads/personaje.fbx ~/Downloads/carpeta-de-texturas GIRL --drop mouth,otra_malla
 
     blender -b Resources/Office/Office.blend --python scripts/office_add_character.py -- \\
-        FRANKLIN ~/Downloads/franklin.fbx ~/Downloads/carpeta-de-texturas GIRL \\
+        NUEVO ~/Downloads/personaje.fbx ~/Downloads/carpeta-de-texturas GIRL \\
         --meshmap "Object001=head.png,Object002=body.png"
 
 Argumentos: clave del personaje (mayúsculas), FBX de Mixamo (T-pose), la textura de color (un PNG) o una carpeta con las

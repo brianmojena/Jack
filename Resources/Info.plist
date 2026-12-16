@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.3.74</string>
+	<string>0.4.10</string>
 	<key>CFBundleVersion</key>
-	<string>84</string>
+	<string>100</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>$(MACOSX_DEPLOYMENT_TARGET)</string>
 	<key>NSAppTransportSecurity</key>
@@ -36,6 +36,8 @@
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Jack usa la red local para que Pixel en tu iPhone controle tus agentes y para repartir la cuota de la cuenta de Claude con las demás Macs de CodeOS.</string>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Jack usa el micrófono para dictar mensajes al chat.</string>
 	<key>NSPrefersDisplaySafeAreaCompatibilityMode</key>

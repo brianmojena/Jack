@@ -114,10 +114,13 @@ struct ClaudeImportSheet: View {
     var initial: [ClaudeSessionSummary]? = nil
     /// Session ids that already have a conversation in Jack.
     let imported: Set<String>
+    /// Reads the sessions of this machine over SSH instead of this Mac's.
+    var remote: ChatRemoteEndpoint? = nil
     let onImport: ([ClaudeSessionSummary]) -> Void
     let onCancel: () -> Void
     @State private var period = ClaudeImportPeriod.quarter
     @State private var sessions: [ClaudeSessionSummary]?
+    @State private var failure: String?
     @State private var skipped = Set<String>()
 
     static let offeredKey = "claudeImportOffered"
@@ -132,8 +135,10 @@ struct ClaudeImportSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text("Traer tus chats de Claude Code").font(.system(size: 16, weight: .semibold))
-                Text("Los chats de la terminal y de la app de Claude aparecen en Jack y se pueden seguir: comparten la misma sesión. Su historial se lee al abrir cada uno.")
+                Text(remote.map { "Chats de Claude Code en \($0.displayName)" } ?? "Traer tus chats de Claude Code").font(.system(size: 16, weight: .semibold))
+                Text(remote == nil
+                     ? "Los chats de la terminal y de la app de Claude aparecen en Jack y se pueden seguir: comparten la misma sesión. Su historial se lee al abrir cada uno."
+                     : "Las sesiones de esa máquina aparecen en Jack y se siguen allí mismo, con su potencia: comparten la misma sesión. Su historial se lee por SSH al abrir cada uno.")
                     .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -142,7 +147,9 @@ struct ClaudeImportSheet: View {
             }
             .pickerStyle(.segmented)
             Group {
-                if let sessions, sessions.isEmpty {
+                if let failure {
+                    placeholder(failure)
+                } else if let sessions, sessions.isEmpty {
                     placeholder("No hay chats de Claude Code nuevos en este periodo.")
                 } else if sessions == nil {
                     placeholder("Buscando chats…", loading: true)
@@ -168,7 +175,12 @@ struct ClaudeImportSheet: View {
         .task(id: period) {
             if period == .quarter, let initial, sessions == nil { sessions = initial; return }
             sessions = nil
-            sessions = await Self.find(period, excluding: imported)
+            failure = nil
+            guard let remote else { sessions = await Self.find(period, excluding: imported); return }
+            do {
+                let found = try await ClaudeSessions.listRemote(destination: remote.destination, sshPort: remote.sshPort, limit: period.limit ?? 200)
+                sessions = found.filter { $0.updatedAt >= period.since && !imported.contains($0.id) }
+            } catch { failure = error.localizedDescription }
         }
     }
 

@@ -12,11 +12,15 @@ final class ChatRunConfigurationTests: XCTestCase {
         conversation.mode = "auto"
         let auto = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Implement")
         XCTAssertEqual(auto["approvalPolicy"] as? String, "never")
-        XCTAssertEqual((auto["sandboxPolicy"] as? [String: Any])?["type"] as? String, "dangerFullAccess")
+        XCTAssertEqual((auto["sandboxPolicy"] as? [String: Any])?["type"] as? String, "workspaceWrite")
         conversation.mode = "default"
         let normal = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Continue")
-        XCTAssertEqual(normal["approvalPolicy"] as? String, "never")
-        XCTAssertEqual((normal["sandboxPolicy"] as? [String: Any])?["type"] as? String, "dangerFullAccess")
+        XCTAssertEqual(normal["approvalPolicy"] as? String, "on-request")
+        XCTAssertEqual((normal["sandboxPolicy"] as? [String: Any])?["type"] as? String, "workspaceWrite")
+        conversation.mode = ChatRunMode.codexUnrestricted.id
+        let unrestricted = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Continue")
+        XCTAssertEqual(unrestricted["approvalPolicy"] as? String, "never")
+        XCTAssertEqual((unrestricted["sandboxPolicy"] as? [String: Any])?["type"] as? String, "dangerFullAccess")
         let light = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Continue", lightMode: true)
         XCTAssertEqual(light["approvalPolicy"] as? String, "on-request")
         XCTAssertEqual((light["sandboxPolicy"] as? [String: Any])?["type"] as? String, "workspaceWrite")
@@ -48,6 +52,18 @@ final class ChatRunConfigurationTests: XCTestCase {
         XCTAssertTrue(ChatRunConfiguration.claudeSettings(conversation).contains("--allow-dangerously-skip-permissions"))
         conversation.mode = ChatRunMode.bypass.id
         XCTAssertEqual(ChatRunConfiguration.claudeSettings(conversation).prefix(2), ["--permission-mode", "bypassPermissions"])
+    }
+    @MainActor func testNormalBlocksNativeSubagentsWhileLightKeepsThem() throws {
+        let chat = ChatConversation(projectPath: "/tmp", provider: .claude)
+        let normal = ChatRunConfiguration.claudeRemoteArgs(conversation: chat, delegation: nil)
+        XCTAssertEqual(normal[normal.firstIndex(of: "--disallowedTools")! + 1], "Agent,Task")
+        XCTAssertFalse(ChatRunConfiguration.claudeRemoteArgs(conversation: chat, delegation: nil, lightMode: true).contains("--disallowedTools"))
+        XCTAssertEqual(normal[normal.firstIndex(of: "--thinking-display")! + 1], "summarized")
+        XCTAssertFalse(ChatRunConfiguration.claudeRemoteArgs(conversation: chat, delegation: nil, lightMode: true).contains("--thinking-display"))
+        let config = try XCTUnwrap(ChatRunConfiguration.openCodeConfig(chat, delegation: nil, blockNativeSubagents: true))
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(config.utf8)) as? [String: Any])
+        XCTAssertEqual((object["permission"] as? [String: Any])?["task"] as? String, "deny")
+        XCTAssertNil(ChatRunConfiguration.openCodeConfig(chat, delegation: nil))
     }
     @MainActor func testNormalDisablesSuggestionsWhileLightKeepsExistingLaunch() {
         var chat = ChatConversation(projectPath: "/tmp", provider: .claude)

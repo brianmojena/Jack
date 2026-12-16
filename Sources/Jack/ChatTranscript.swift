@@ -8,20 +8,43 @@ struct ChatTranscript: View, Equatable {
     let conversation: ChatConversation
     let active: Bool
     let monospaced: Bool
+    let fontSize: CGFloat
     let ice: Bool
     let onPrompt: (String) -> Void
-    @State private var visibleCount = 100
+    @State private var visibleCount = 40
     /// The user scrolled up; the chat stops following until they return to the end.
     @State private var unfollowed = false
     /// The user is dragging, flicking or wheeling the transcript; only they can stop the chat from following.
     @State private var userScrolling = false
+    /// The chat on screen and how many messages it had when opened: only later ones animate in.
+    @State private var opened: (id: UUID, count: Int)?
+
+    /// More air where the speaker changes, so each turn reads as its own block.
+    private func turnSpacing(_ previous: String, _ current: String) -> CGFloat {
+        previous == "user" || current == "user" ? 26 : ChatRowSpacing.between(previous, current)
+    }
+
+    private static let nonReply: Set<String> = ["user", "tool", "reasoning", "error", "jack"]
+
+    /// The agent's text for the turn that ends at `index` (the last message before the next user message), else nil.
+    private static func replyText(_ messages: [ChatMessage], endingAt index: Int) -> String? {
+        guard !nonReply.contains(messages[index].role), !messages[index].text.isEmpty else { return nil }
+        if index + 1 < messages.count, messages[index + 1].role != "user" { return nil }
+        var parts: [String] = []
+        var i = index
+        while i >= 0, messages[i].role != "user" {
+            if !nonReply.contains(messages[i].role), !messages[i].text.isEmpty { parts.append(messages[i].text) }
+            i -= 1
+        }
+        return parts.reversed().joined(separator: "\n\n")
+    }
 
     private static let bottomID = "jack-chat-bottom"
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // Arrays and strings compare their storage first, so an untouched chat costs almost nothing.
         lhs.conversation.id == rhs.conversation.id && lhs.conversation.messages == rhs.conversation.messages
-            && lhs.active == rhs.active && lhs.monospaced == rhs.monospaced && lhs.ice == rhs.ice
+            && lhs.active == rhs.active && lhs.monospaced == rhs.monospaced && lhs.fontSize == rhs.fontSize && lhs.ice == rhs.ice
             && lhs.conversation.provider == rhs.conversation.provider && lhs.conversation.model == rhs.conversation.model
             && lhs.conversation.effort == rhs.conversation.effort && lhs.conversation.projectPath == rhs.conversation.projectPath
     }
@@ -54,20 +77,27 @@ struct ChatTranscript: View, Equatable {
                         let lastID = conversation.messages.last?.id
                         ForEach(start..<conversation.messages.count, id: \.self) { index in
                             let message = conversation.messages[index]
+                            let copyText = Self.replyText(conversation.messages, endingAt: index)
                             ChatMessageRow(
                                 message: message,
                                 provider: conversation.provider,
                                 projectPath: conversation.projectPath,
                                 isStreaming: active && message.id == lastID,
-                                topSpacing: index == start ? 0 : ChatRowSpacing.between(conversation.messages[index - 1].role, message.role),
-                                monospaced: monospaced
+                                topSpacing: index == start ? 0 : turnSpacing(conversation.messages[index - 1].role, message.role),
+                                monospaced: monospaced,
+                                fontSize: fontSize,
+                                bubbles: true,
+                                copyText: copyText
                             )
                             .equatable()
+                            .modifier(JackEntrance(animated: opened.map { $0.id == conversation.id && index >= $0.count } ?? false))
                             .id(message.id)
                         }
                     }
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
+                // One selection scope for the whole chat, so a drag can span several blocks and messages.
+                .textSelection(.enabled)
                 .frame(maxWidth: width)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 22)
@@ -109,11 +139,13 @@ struct ChatTranscript: View, Equatable {
             .onChange(of: conversation.id) { _, _ in
                 // Another agent took this chat: start at its end, with its newest messages.
                 unfollowed = false
-                visibleCount = 100
+                visibleCount = 40
+                opened = (conversation.id, conversation.messages.count)
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
             // A second scroll after the first layout makes the rows in view appear.
             .onAppear {
+                opened = (conversation.id, conversation.messages.count)
                 DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
             }
             .overlay(alignment: .bottom) {
@@ -208,11 +240,11 @@ private struct ConversationWelcome: View {
                         .padding(.horizontal, 12).padding(.vertical, 10)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.jackPress(radius: 8))
                 }
             }
-            .background(JackPalette.panel, in: RoundedRectangle(cornerRadius: JackPalette.radius(10), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: JackPalette.radius(10), style: .continuous).strokeBorder(JackPalette.hairline, lineWidth: JackPalette.borderWidth(0.5)))
+            .background(JackPalette.panel, in: RoundedRectangle(cornerRadius: JackPalette.radius(14), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: JackPalette.radius(14), style: .continuous).strokeBorder(JackPalette.hairline, lineWidth: JackPalette.borderWidth(0.5)))
         }
         .frame(maxWidth: 520, alignment: .leading)
         .frame(maxWidth: .infinity)

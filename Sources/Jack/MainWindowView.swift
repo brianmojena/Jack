@@ -41,12 +41,15 @@ struct MainWindowView: View {
     @AppStorage("explorerVisible") private var explorerVisible = false
     @AppStorage("sidebarVisible") private var sidebarVisible = true
     @AppStorage("openTabs") private var openTabsValue = ""
-    @AppStorage("transcriptMonospaced") private var monospaced = true
+    @AppStorage("transcriptMonospaced") private var monospaced = false
+    @AppStorage(TranscriptFont.key) private var fontSize = TranscriptFont.defaultSize
     @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.basic
     @State private var newChatID = UUID()
-    /// Automations mode replaces the chat area until an agent is chosen.
-    @State private var showingAutomations = false
+    /// Jack Bot mode replaces the chat area until another mode or an agent is chosen.
+    @State private var showingBot = false
     @State private var showingArtifacts = false
+    @State private var showingAnalytics = false
+    @State private var showingSSH = false
     @State private var showingClaudeCloud = false
     @State private var showingClaudeChat = false
     @State private var showingOffice = false
@@ -107,9 +110,11 @@ struct MainWindowView: View {
         workspaceVisible = true
     }
     private var ice: Bool { embedded != nil || effectiveInterfaceStyle == .ice }
+    /// Normal New: solo en el modo Normal y en la ventana principal.
+    private var fresh: Bool { !store.lightModeEnabled && embedded == nil && effectiveInterfaceStyle == .fresh }
     private var officeVisible: Bool {
         !store.lightModeEnabled && (showingOffice || effectiveInterfaceStyle.isOffice)
-            && !showingArtifacts && !showingClaudeCloud && !showingClaudeChat && !showingAutomations
+            && !showingArtifacts && !showingAnalytics && !showingSSH && !showingClaudeCloud && !showingClaudeChat && !showingBot
     }
     private var sidebarProjectSort: SidebarProjectSort {
         SidebarProjectSort.resolve(projectSortValue, legacyAlphabetical: legacyAlphabeticalProjects)
@@ -184,7 +189,8 @@ struct MainWindowView: View {
             var layout = PaneLayout(encoded: paneLayoutValue).keeping(Set(ids))
             let before = Set(previous)
             for conversation in store.conversations where !before.contains(conversation.id) {
-                guard let parent = conversation.parentID else { continue }
+                // Normal shows sub-agents in the popup instead.
+                guard let parent = conversation.parentID, store.lightModeEnabled else { continue }
                 if parent == store.selectedID {
                     layout = layout.opening(conversation.id, under: .main)
                 } else if layout.contains(parent) {
@@ -194,7 +200,7 @@ struct MainWindowView: View {
             setLayout(layout)
         }
         .onChange(of: store.selectedID, initial: true) { previous, id in
-            if previous != id { showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false }
+            if previous != id { showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false }
             guard let id else { return }
             // A plan already there when the agent is selected is not news.
             if let key = planKey { seenPlans.insert(key) }
@@ -211,8 +217,8 @@ struct MainWindowView: View {
             guard let conversation = store.conversations.first(where: { $0.id == request.conversationID }),
                   conversation.remote == nil, conversation.projectPath == request.projectPath else { return }
             forceBasicForCustomCommand = true
-            showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false
-            showingAutomations = false; showingOffice = false
+            showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingClaudeCloud = false; showingClaudeChat = false
+            showingBot = false; showingOffice = false
             store.select(conversation.id)
             do {
                 _ = try workspace.runCustomCommand(request)
@@ -245,6 +251,11 @@ struct MainWindowView: View {
         .onChange(of: paneLayoutValue, initial: true) { _, _ in store.showInPanes(paneLayout.agents) }
         .onAppear {
             workspace.attach = { id, paths in attach(paths, to: id) }
+            store.integratedTools = { name, arguments, conversation in
+                let result = await workspace.agentCall(name, arguments, conversation: conversation)
+                if conversation.id == store.selectedID { workspaceVisible = true }
+                return result
+            }
             workspace.sendToAgent = { id, text, files, now in sendToAgent(text, files: files, to: id, now: now) }
             if drafts.isEmpty { drafts = memory.drafts }
             if attachments.isEmpty { attachments = memory.attachments }
@@ -309,7 +320,7 @@ struct MainWindowView: View {
             if sidebarOnLeft {
                 PaneSplit(.leading, visible: effectiveSidebarVisible, widthKey: "sidebarWidth", defaultWidth: 264, range: 210...400, flexibleMinimum: 440,
                           widthOverride: sidebarWidthOverride, persistWidth: sidebarWidthOverride == nil) {
-                    sidebar
+                    sidebarColumn
                 } trailing: {
                     detailPanes
                 }
@@ -318,10 +329,10 @@ struct MainWindowView: View {
                           widthOverride: sidebarWidthOverride, persistWidth: sidebarWidthOverride == nil) {
                     detailPanes
                 } trailing: {
-                    sidebar
+                    sidebarColumn
                 }
             }
-            if statusBarShown { statusBar }
+            if statusBarShown && !fresh { statusBar }
         }
         .background(WindowChrome())
         .background(JackPalette.canvas)
@@ -411,6 +422,38 @@ struct MainWindowView: View {
         .background(IceWindowChrome())
     }
 
+    /// Normal New añade al pie de la barra lateral las cuotas que antes mostraba la barra de estado.
+    @ViewBuilder private var sidebarColumn: some View {
+        if fresh {
+            VStack(spacing: 0) {
+                sidebar
+                FreshQuotaFooter(usage: store.usage, refreshing: store.refreshingUsage, refresh: { Task { await store.refreshUsage() } })
+            }
+        } else {
+            sidebar
+        }
+    }
+
+    private var freshCenterColumn: some View {
+        let conversation = selectedConversation
+        let title: (UUID) -> String? = { id in store.conversations.first { $0.id == id }?.title }
+        return VStack(spacing: 0) {
+            FreshTopBar(project: conversation.map { URL(fileURLWithPath: $0.projectPath).lastPathComponent } ?? "",
+                        title: conversation?.title ?? "Nuevo agente",
+                        sidebarVisible: effectiveSidebarVisible, onShowSidebar: toggleSidebar) {
+                UpdateStatusItem(checker: updateChecker, activeAgents: store.activeCount)
+                ServerStatusItem(monitor: store.servers, title: title)
+                ProgressStatusItem(monitor: store.progress, title: title, open: store.select)
+                WorkspaceToggles(sessions: workspace, conversationID: store.selectedID, paneVisible: workspaceVisible,
+                                 explorerVisible: effectiveExplorerVisible, onToggle: toggleWorkspace, onToggleExplorer: toggleExplorer,
+                                 gitSession: selectedGitSession, gitActionsAllowed: { !store.lightModeEnabled }, onShowGit: showGitPanel)
+                    .equatable()
+            }
+            chatWithPanes
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+        }
+    }
+
     private var sidebar: some View {
         let paths = Dictionary(uniqueKeysWithValues: store.conversations.map { ($0.id, $0.projectPath) })
         let own = embeddedProjectPath
@@ -420,9 +463,9 @@ struct MainWindowView: View {
             selectedID: store.selectedID,
             onNewConversation: { _ in
                 if let onNewChat { onNewChat(); return }
-                showingAutomations = false; showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; openNewConversation()
+                showingBot = false; showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; openNewConversation()
             },
-            onSelect: { showingAutomations = false; showingArtifacts = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; store.select($0) },
+            onSelect: { JackMotion.crossfade(); showingBot = false; showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingClaudeCloud = false; showingClaudeChat = false; showingOffice = false; store.select($0) },
             onRename: { id in store.conversations.first { $0.id == id }.map(beginRename) },
             onImproveNameWithAI: store.improveChatName(withAI:),
             onDelete: { id in deletingConversation = store.conversations.first { $0.id == id } },
@@ -436,22 +479,31 @@ struct MainWindowView: View {
             onImproveChatNames: store.improveChatNames,
             onHide: toggleSidebar,
             searchRequest: searchRequest,
-            onShowAutomations: { showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingOffice = false; showingAutomations = true },
-            automationsActive: showingAutomations,
-            onShowArtifacts: store.lightModeEnabled ? nil : { showingClaudeCloud = false; showingClaudeChat = false; showingAutomations = false; showingOffice = false; showingArtifacts = true },
+            onShowBot: { showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingOffice = false; showingBot = true },
+            botActive: showingBot,
+            onShowArtifacts: store.lightModeEnabled ? nil : { showingClaudeCloud = false; showingClaudeChat = false; showingBot = false; showingOffice = false; showingArtifacts = true },
             artifactsActive: showingArtifacts,
+            onShowAnalytics: store.lightModeEnabled ? nil : {
+                showingClaudeCloud = false; showingClaudeChat = false; showingBot = false; showingOffice = false; showingArtifacts = false; showingSSH = false; showingAnalytics = true
+            },
+            analyticsActive: showingAnalytics,
+            onShowSSH: store.lightModeEnabled ? nil : {
+                showingClaudeCloud = false; showingClaudeChat = false; showingBot = false; showingOffice = false; showingArtifacts = false; showingAnalytics = false; showingSSH = true
+            },
+            sshActive: showingSSH,
             onShowOffice: store.lightModeEnabled ? nil : {
-                showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingAutomations = false; showingOffice = true
+                showingClaudeCloud = false; showingClaudeChat = false; showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingBot = false; showingOffice = true
             },
             officeActive: officeVisible,
             onShowClaudeCloud: store.lightModeEnabled ? nil : {
-                showingArtifacts = false; showingAutomations = false; showingOffice = false; showingClaudeChat = false; showingClaudeCloud = true
+                showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingBot = false; showingOffice = false; showingClaudeChat = false; showingClaudeCloud = true
             },
             claudeCloudActive: showingClaudeCloud,
             onShowClaudeChat: store.lightModeEnabled ? nil : {
-                showingArtifacts = false; showingAutomations = false; showingOffice = false; showingClaudeCloud = false; showingClaudeChat = true
+                showingArtifacts = false; showingAnalytics = false; showingSSH = false; showingBot = false; showingOffice = false; showingClaudeCloud = false; showingClaudeChat = true
             },
-            claudeChatActive: showingClaudeChat
+            claudeChatActive: showingClaudeChat,
+            onRespond: store.lightModeEnabled ? nil : { id, approval, allow in store.respond(conversationID: id, approvalID: approval, allow: allow) }
         )
     }
 
@@ -461,8 +513,17 @@ struct MainWindowView: View {
             ClaudeCloudPanel(session: workspace.claudeChat(),
                              subtitle: "Chat de Claude sin agentes: inicia sesión en claude.ai y conversa directamente.",
                              homeHelp: "Nuevo chat")
+                .modifier(JackEntrance())
         } else if showingClaudeCloud, !store.lightModeEnabled {
-            ClaudeCloudPanel(session: workspace.claudeCloud())
+            ClaudeCloudPanel(session: workspace.claudeCloud()).modifier(JackEntrance())
+        } else if showingSSH, !store.lightModeEnabled {
+            RemoteWorkspaceView(store: store) { request in
+                showingSSH = false
+                createAgent(request)
+            }
+            .modifier(JackEntrance())
+        } else if showingAnalytics, !store.lightModeEnabled {
+            AnalyticsView(store: store).modifier(JackEntrance())
         } else if showingArtifacts, !store.lightModeEnabled {
             ArtifactLibraryScreen(store: store, library: store.artifacts) { conversation, text in
                 let id = store.conversations.contains(where: { $0.id == conversation.id })
@@ -472,20 +533,26 @@ struct MainWindowView: View {
                 store.select(id)
                 sendToAgent(text, files: [], to: id, now: false)
             }
-        } else if showingAutomations {
-            AutomationsView(schedules: store.schedules, projectPaths: automationProjectPaths)
+            .modifier(JackEntrance())
+        } else if showingBot {
+            BotModeView(bots: store.bots, store: store, projectPaths: botProjectPaths) { chatPanes }
         } else {
             chatPanes
         }
     }
 
-    /// Folders of the user's chats, most recently used first, for automations to choose from.
-    private var automationProjectPaths: [String] {
+    /// Folders of the user's chats, most recently used first, for Jack Bot agents to choose from.
+    private var botProjectPaths: [String] {
         var seen = Set<String>()
         return store.conversations.sorted { $0.updatedAt > $1.updatedAt }.map(\.projectPath).filter { seen.insert($0).inserted }
     }
 
     private var chatPanes: some View {
+        // Published sends before the value changes, in time for the crossfade to capture the old chat.
+        chatSplit.onReceive(store.$selectedID.removeDuplicates().dropFirst()) { _ in JackMotion.crossfade() }
+    }
+
+    private var chatSplit: some View {
         let conversation = selectedConversation
         return PaneSplit(.trailing, visible: effectiveExplorerVisible && conversation != nil, widthKey: "explorerWidth", defaultWidth: 250,
                          range: 180...440, flexibleMinimum: 380) {
@@ -494,7 +561,8 @@ struct MainWindowView: View {
             if let conversation {
                 FileExplorer(model: workspace.explorer(for: conversation.projectPath),
                              onAttach: { attach([$0], to: conversation.id) },
-                             onClose: { setExplorerVisible(false) })
+                             onClose: { JackMotion.crossfade(); setExplorerVisible(false) },
+                             onView: { path in withoutAnimation { workspace.showCode(path, for: conversation.id); workspaceVisible = true } })
                     .equatable()
             }
         }
@@ -525,7 +593,7 @@ struct MainWindowView: View {
 
     private func workspacePane(_ conversation: ChatConversation) -> some View {
         WorkspacePane(sessions: workspace, store: store, conversationID: conversation.id, projectPath: conversation.projectPath, remote: conversation.remote,
-                      onClose: { withoutAnimation { workspaceVisible = false }; focusedComposer = store.selectedID })
+                      onClose: { JackMotion.crossfade(); withoutAnimation { workspaceVisible = false }; focusedComposer = store.selectedID })
             .equatable()
     }
 
@@ -550,8 +618,20 @@ struct MainWindowView: View {
         if effectiveInterfaceStyle == .ice || embedded != nil {
             chatWithPanes
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .overlay(alignment: .topTrailing) { subagentPopup(top: 8) }
+        } else if fresh {
+            freshCenterColumn
+                .overlay(alignment: .topTrailing) { subagentPopup(top: JackMetrics.stripHeight + 6) }
         } else {
             basicCenterColumn
+                .overlay(alignment: .topTrailing) { subagentPopup(top: JackMetrics.stripHeight + 6) }
+        }
+    }
+
+    @ViewBuilder private func subagentPopup(top: CGFloat) -> some View {
+        if !store.lightModeEnabled {
+            SubagentPopup(children: store.conversations.filter { $0.parentID != nil }, statuses: store.statuses, onOpen: openInPane)
+                .padding(.top, top).padding(.trailing, 12)
         }
     }
 
@@ -716,6 +796,7 @@ struct MainWindowView: View {
                     locating: store.locating.contains(id),
                     parentTitle: parentTitle,
                     monospaced: monospaced,
+                    fontSize: fontSize,
                     onSend: { store.send($0, to: id) },
                     onStop: { store.stop(id) },
                     onPromote: { promotePane(id) },
@@ -783,16 +864,6 @@ struct MainWindowView: View {
         let status = store.statuses[conversation.id] ?? .idle
         return VStack(spacing: 0) {
             if !inPane, let error = store.errorMessage, !error.isEmpty { errorBanner(error) }
-            if !store.lightModeEnabled, conversation.provider == .antigravity, conversation.remote == nil,
-               conversation.sessionID?.isEmpty == false {
-                HStack {
-                    Text("Los permisos interactivos se resuelven en la terminal de Antigravity.")
-                        .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
-                    Spacer()
-                    Button("Continuar en terminal") { continueInTerminal(conversation.id) }
-                        .controlSize(.small).disabled(store.isBusy(conversation.id))
-                }.padding(.horizontal, 12).padding(.vertical, 6)
-            }
             messageHistory(conversation)
                 .jackEdgeBar(.top) { if !inPane { iceTabs } }
                 .jackEdgeBar(.bottom) { bottomPanels(conversation, status: status, inPane: inPane) }
@@ -820,7 +891,7 @@ struct MainWindowView: View {
     private func bottomPanels(_ conversation: ChatConversation, status: ChatStatus, inPane: Bool) -> some View {
         VStack(spacing: 0) {
             if let approvals = store.approvals[conversation.id], !approvals.isEmpty {
-                approvalsPanel(approvals, conversation: conversation, inPane: inPane)
+                approvalsPanel(approvals, conversation: conversation, inPane: inPane).modifier(JackEntrance())
             }
             imageRequestsPanel(conversation)
             if isActive(conversation) {
@@ -830,15 +901,18 @@ struct MainWindowView: View {
                     .jackGlass(in: RoundedRectangle(cornerRadius: JackPalette.radius(12), style: .continuous), basic: .clear)
                     .frame(maxWidth: Self.columnWidth).frame(maxWidth: .infinity)
                     .padding(.horizontal, 22)
+                    .modifier(JackEntrance())
             }
             if let waiting = store.waiting[conversation.id], !waiting.isEmpty {
                 WaitingMessagesView(messages: waiting, provider: conversation.provider,
                                     readsWhileWorking: store.readsWhileWorking(conversation.id),
+                                    onSteer: store.canSteerWaitingMessage(conversation.id) ? { store.steerWaitingMessage(conversation.id) } : nil,
                                     onSendNow: { store.sendWaitingNow(conversation.id) },
                                     onEdit: { takeBack($0, from: conversation, restore: true) },
                                     onRemove: { takeBack($0, from: conversation, restore: false) })
                     .frame(maxWidth: Self.columnWidth).frame(maxWidth: .infinity)
                     .padding(.horizontal, 22).padding(.top, 4)
+                    .modifier(JackEntrance())
             }
             ChatProgressPanel(monitor: store.progress, conversationID: conversation.id, width: Self.columnWidth)
             AsideView(asides: store.asides, conversationID: conversation.id, provider: conversation.provider,
@@ -852,6 +926,7 @@ struct MainWindowView: View {
                                    selection: min(commandSelection, max(0, matches.count - 1))) { complete($0, in: conversation) }
                     .frame(maxWidth: Self.columnWidth).frame(maxWidth: .infinity)
                     .padding(.horizontal, 22)
+                    .modifier(JackEntrance())
                     .onAppear { store.loadCommands(for: conversation) }
                     .onChange(of: query) { _, _ in commandSelection = 0 }
             }
@@ -860,17 +935,25 @@ struct MainWindowView: View {
     }
 
     private func messageHistory(_ conversation: ChatConversation) -> some View {
-        ChatTranscript(conversation: conversation, active: isActive(conversation), monospaced: monospaced, ice: ice,
+        ChatTranscript(conversation: conversation, active: isActive(conversation), monospaced: monospaced, fontSize: fontSize, ice: ice,
                        onPrompt: { send($0, in: conversation) })
             .equatable()
     }
 
     /// Widest line of the transcript and composer; wider lines are hard to read.
-    static let columnWidth: CGFloat = 900
+    static let columnWidth: CGFloat = 1100
+
+    /// A permission request with no questions and not a plan, so Permitir / Denegar answers it (an "always allow" choice stays in the chat).
+    private func simpleApproval(_ id: UUID) -> SidebarApproval? {
+        guard !store.lightModeEnabled,
+              let request = store.approvals[id]?.first(where: { $0.questions.isEmpty && !$0.isPlan }) else { return nil }
+        return SidebarApproval(id: request.id, title: request.title)
+    }
 
     private var sidebarRows: [SidebarRowModel] {
         let titles = Dictionary(uniqueKeysWithValues: store.conversations.map { ($0.id, $0.title) })
-        return store.conversations.map { conversation in
+        // Normal: sub-agents live in the popup, not in the sidebar.
+        return store.conversations.filter { store.lightModeEnabled || ($0.parentID == nil && $0.botAgentID == nil) }.map { conversation in
             let status = store.statuses[conversation.id] ?? .idle
             return SidebarRowModel(
                 id: conversation.id,
@@ -887,7 +970,8 @@ struct MainWindowView: View {
                 pending: conversation.isPending == true,
                 isRemote: conversation.remote != nil,
                 parentID: conversation.parentID,
-                parentTitle: conversation.parentID.flatMap { titles[$0] }
+                parentTitle: conversation.parentID.flatMap { titles[$0] },
+                approval: simpleApproval(conversation.id)
             )
         }
     }
@@ -969,8 +1053,10 @@ struct MainWindowView: View {
         let hasContent = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attached.isEmpty
         let mentionOptions = mentionOptions(for: conversation)
         let canSend = (!busy || steerable) && hasContent
+        let dictationPhase = dictation.phase(for: conversation.id)
+        let dictating = dictationPhase != .idle
         let design: Font.Design = monospaced ? .monospaced : .default
-        let textSize: CGFloat = monospaced ? 12.5 : 13
+        let textSize: CGFloat = monospaced ? fontSize - 0.5 : fontSize
         return VStack(alignment: .leading, spacing: 6) {
             if let notice = mentionNotices[conversation.id], conversation.parentID == nil {
                 HStack(spacing: 7) {
@@ -1020,9 +1106,13 @@ struct MainWindowView: View {
                     }
                 }
             }
+            if dictating {
+                DictationLiveView(dictation: dictation, transcribing: dictationPhase != .recording(conversation.id),
+                                  onCancel: { dictation.cancel() },
+                                  onStop: { dictation.toggle(for: conversation.id) { insertDictation($0, into: conversation.id) } })
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+            }
             HStack(alignment: .top, spacing: 8) {
-                Text("›").font(.system(size: textSize + 2, weight: .bold, design: .monospaced))
-                    .foregroundStyle(busy && !steerable ? JackPalette.faint : JackPalette.accent)
                 ZStack(alignment: .topLeading) {
                     // Invisible copy of the draft sizes the editor to its content.
                     Text(draft.isEmpty ? " " : draft + " ")
@@ -1127,14 +1217,30 @@ struct MainWindowView: View {
                         return .ignored
                     }
                 }
-                .frame(minHeight: 18, maxHeight: 200)
+                .frame(minHeight: 36, maxHeight: 220)
                 .fixedSize(horizontal: false, vertical: true)
             }
+            // The message box makes way for the live dictation view and returns, with its text, afterwards.
+            .opacity(dictating ? 0 : 1)
+            .frame(height: dictating ? 0 : nil)
+            .clipped()
+            .allowsHitTesting(!dictating)
+            .accessibilityHidden(dictating)
+            .animation(.snappy(duration: 0.25), value: dictating)
 
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
+                    Button {
+                        attach(AttachmentDrop.choose(from: conversation.projectPath), to: conversation.id)
+                    } label: {
+                        Image(systemName: "paperclip").font(.system(size: 12.5, weight: .medium))
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.jackPress).foregroundStyle(JackPalette.muted)
+                    .help("Adjuntar archivos (también puedes arrastrarlos al chat)")
+                    .accessibilityLabel("Adjuntar archivos")
                     ContextLogoButton(store: store, conversation: conversation, busy: busy)
-                    ChatModelPicker(allowsBypass: true, allowsCloud: true, store: store, conversation: conversation, busy: busy)
+                    ChatModelPicker(allowsBypass: true, allowsCloud: true, modern: true, store: store, conversation: conversation, busy: busy)
                 }
                 .font(.system(size: 11, weight: .medium)).foregroundStyle(JackPalette.muted)
                 Spacer()
@@ -1166,18 +1272,9 @@ struct MainWindowView: View {
                     Image(systemName: "bubble.left.and.text.bubble.right").font(.system(size: 12, weight: .medium))
                         .frame(width: 24, height: 24).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain).foregroundStyle(JackPalette.muted)
+                .buttonStyle(.jackPress).foregroundStyle(JackPalette.muted)
                 .help(conversation.provider == .claude ? "Preguntar con Haiku y un extracto reciente, sin interrumpir al agente (⌥↩)" : "Preguntar al margen sin interrumpir al agente ni entrar en su historial (⌥↩)")
                 .accessibilityLabel("Preguntar al margen")
-                Button {
-                    attach(AttachmentDrop.choose(from: conversation.projectPath), to: conversation.id)
-                } label: {
-                    Image(systemName: "paperclip").font(.system(size: 12.5, weight: .medium))
-                        .frame(width: 24, height: 24).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).foregroundStyle(JackPalette.muted)
-                .help("Adjuntar archivos (también puedes arrastrarlos al chat)")
-                .accessibilityLabel("Adjuntar archivos")
                 VoiceDictationButton(dictation: dictation, conversationID: conversation.id) { text in
                     insertDictation(text, into: conversation.id)
                 } report: { store.errorMessage = $0 }
@@ -1187,7 +1284,8 @@ struct MainWindowView: View {
                             .frame(width: 24, height: 24)
                             .background(JackPalette.panelStrong, in: RoundedRectangle(cornerRadius: ice ? 12 : 6, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.jackPress)
+                    .transition(.scale.combined(with: .opacity))
                     // ⌘. stops the main chat's agent; a pane's has its button.
                     .keyboardShortcut(inPane ? nil : KeyboardShortcut(".", modifiers: .command))
                     .help("Detener (⌘.)")
@@ -1195,29 +1293,18 @@ struct MainWindowView: View {
                 }
                 if !busy || (steerable && hasContent) {
                     Button { sendDraft(in: conversation) } label: {
-                        Image(systemName: "arrow.up").font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(canSend ? Color.white : JackPalette.faint)
-                            .frame(width: 24, height: 24)
-                            .background(canSend ? JackPalette.accent : JackPalette.panelStrong, in: RoundedRectangle(cornerRadius: ice ? 12 : 6, style: .continuous))
+                        ComposerSendIcon(enabled: canSend)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.jackPress(radius: 12))
+                    .transition(.scale.combined(with: .opacity))
                     .disabled(!canSend)
                     .help(busy ? "Poner en espera hasta que lo lea (Enter) · Interrumpir y enviar (⌘Enter)" : "Enviar (Enter)")
                     .accessibilityLabel("Enviar")
                 }
             }
         }
-        .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 8)
-        // Ice: a glass field floating over the transcript, as in the system's own apps.
-        .jackGlass(in: RoundedRectangle(cornerRadius: ice ? 18 : 8, style: .continuous), basic: JackPalette.panel)
-        .overlay {
-            if !ice {
-                RoundedRectangle(cornerRadius: JackPalette.radius(8), style: .continuous)
-                    .strokeBorder(focusedComposer == conversation.id ? JackPalette.accent.opacity(0.45) : JackPalette.hairline, lineWidth: JackPalette.borderWidth(1))
-            }
-        }
-        .frame(maxWidth: Self.columnWidth).frame(maxWidth: .infinity)
-        .padding(.horizontal, 22).padding(.top, 6).padding(.bottom, 12)
+        .animation(JackMotion.spring, value: busy)
+        .modifier(JackComposerBox(focused: focusedComposer == conversation.id))
         .jackSurface(.canvas)
     }
 
@@ -1422,6 +1509,7 @@ struct MainWindowView: View {
         guard let id = store.selectedID else { return }
         withoutAnimation {
             if workspaceVisible, workspace.selectedTab(for: id)?.kind == tool {
+                JackMotion.crossfade()
                 workspaceVisible = false
                 focusedComposer = store.selectedID
             } else {
@@ -1432,6 +1520,7 @@ struct MainWindowView: View {
     }
 
     private func toggleExplorer() {
+        if effectiveExplorerVisible { JackMotion.crossfade() }
         withoutAnimation { setExplorerVisible(!effectiveExplorerVisible) }
     }
 
@@ -1442,6 +1531,7 @@ struct MainWindowView: View {
     }
 
     private func toggleSidebar() {
+        if effectiveSidebarVisible { JackMotion.crossfade() }
         withoutAnimation { setSidebarVisible(!effectiveSidebarVisible) }
     }
 

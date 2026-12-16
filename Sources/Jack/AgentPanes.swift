@@ -341,6 +341,7 @@ struct AgentPaneView: View, Equatable {
     let locating: Bool
     let parentTitle: String?
     let monospaced: Bool
+    let fontSize: CGFloat
     let onSend: (String) -> Void
     let onStop: () -> Void
     let onPromote: () -> Void
@@ -360,7 +361,7 @@ struct AgentPaneView: View, Equatable {
             // Arrays compare their storage first, and a tool row finishing above the last one must still show.
             && lhs.conversation.messages == rhs.conversation.messages
             && lhs.status == rhs.status && lhs.approvals == rhs.approvals && lhs.locating == rhs.locating
-            && lhs.parentTitle == rhs.parentTitle && lhs.monospaced == rhs.monospaced
+            && lhs.parentTitle == rhs.parentTitle && lhs.monospaced == rhs.monospaced && lhs.fontSize == rhs.fontSize
     }
 
     var body: some View {
@@ -421,7 +422,7 @@ struct AgentPaneView: View, Equatable {
                             ChatMessageRow(message: message, provider: conversation.provider, projectPath: conversation.projectPath,
                                            isStreaming: status.isActive && message.id == lastID,
                                            topSpacing: index == start ? 0 : ChatRowSpacing.between(messages[index - 1].role, message.role),
-                                           monospaced: monospaced)
+                                           monospaced: monospaced, fontSize: fontSize)
                                 .equatable()
                                 .id(message.id)
                         }

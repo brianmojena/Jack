@@ -40,11 +40,11 @@ struct PaneSplit<Leading: View, Trailing: View>: View {
         // the chat's bottom-anchored lazy list without rows until the user scrolled.
         SplitLayout(paneOnLeading: side == .leading, paneWidth: liveWidth ?? sessionWidth ?? widthOverride ?? CGFloat(storedWidth), range: range, flexibleMinimum: flexibleMinimum) {
             if side == .leading {
-                if visible { leading; divider }
+                if visible { leading.modifier(JackEntrance(from: CGSize(width: -24, height: 0))); divider }
                 trailing
             } else {
                 leading
-                if visible { divider; trailing }
+                if visible { divider; trailing.modifier(JackEntrance(from: CGSize(width: 24, height: 0))) }
             }
         }
         .onChange(of: widthOverride) { _, _ in resetTransientWidth() }

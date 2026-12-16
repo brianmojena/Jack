@@ -121,6 +121,11 @@ public enum ClaudeSessions {
         let size = (try? handle.seekToEnd()) ?? 0
         try? handle.seek(toOffset: size > 192 * 1024 ? size - 192 * 1024 : 0)
         let tail = (try? handle.readToEnd()) ?? Data()
+        return summary(head: head, tail: tail, id: url.deletingPathExtension().lastPathComponent, date: date, projectPath: projectPath)
+    }
+
+    /// The same summary from a transcript's first and last bytes, wherever they were read.
+    static func summary(head: Data, tail: Data, id: String, date: Date, projectPath: String?) -> ClaudeSessionSummary? {
         var custom: String?, generated: String?, lastPrompt: String?, firstPrompt: String?, entrypoint: String?, cwd = projectPath
         for line in lines(tail) {
             switch line["type"] as? String {
@@ -141,7 +146,7 @@ public enum ClaudeSessions {
         }
         guard let cwd, let label = title ?? firstPrompt ?? lastPrompt else { return nil }
         let oneLine = label.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-        return ClaudeSessionSummary(id: url.deletingPathExtension().lastPathComponent, title: String(oneLine.prefix(120)), projectPath: cwd, updatedAt: date, entrypoint: entrypoint)
+        return ClaudeSessionSummary(id: id, title: String(oneLine.prefix(120)), projectPath: cwd, updatedAt: date, entrypoint: entrypoint)
     }
 
     /// The session's conversation as Jack shows it, and the model alias it last used.
@@ -219,5 +224,57 @@ public enum ClaudeSessions {
 
     private static func lines(_ data: Data) -> [[String: Any]] {
         data.split(separator: 0x0A).compactMap { try? JSONSerialization.jsonObject(with: Data($0)) as? [String: Any] }
+    }
+
+    // MARK: Remote machines (SSH)
+
+    /// Where the CLI keeps transcripts on the remote machine, honoring its CLAUDE_CONFIG_DIR.
+    private static let remoteProjects = "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"
+    private static let remoteMark = "@@JACK-SESSION"
+    private static let remoteTailMark = "@@JACK-TAIL"
+
+    /// One remote command: for each of the newest transcripts, a marker line then its first and last bytes,
+    /// enough for `summary` without downloading whole sessions. `stat` tries GNU then BSD.
+    /// shortcut: the glob needs the transcript count to fit ARG_MAX, upgrade to find + sort if it ever doesn't.
+    static func remoteListCommand(limit: Int) -> String {
+        SSHTransport.shellScript("""
+        ls -t \(remoteProjects)/*/*.jsonl 2>/dev/null | head -n \(limit) | while IFS= read -r f; do
+        [ -s "$f" ] || continue
+        m=$(stat -c %Y "$f" 2>/dev/null || stat -f %m "$f" 2>/dev/null)
+        printf '\(remoteMark)\\t%s\\t%s\\n' "$m" "$f"
+        head -c 49152 "$f"; printf '\\n\(remoteTailMark)\\n'; tail -c 65536 "$f"; printf '\\n'
+        done
+        """)
+    }
+
+    /// Parses `remoteListCommand` output; sessions other programs started (`sdk-…`) are left out, as in `importCandidates`.
+    static func parseRemoteList(_ output: String) -> [ClaudeSessionSummary] {
+        var found: [ClaudeSessionSummary] = []
+        for block in output.components(separatedBy: remoteMark + "\t").dropFirst() {
+            let parts = block.components(separatedBy: "\n" + remoteTailMark + "\n")
+            guard parts.count == 2, let headerEnd = parts[0].firstIndex(of: "\n") else { continue }
+            let header = parts[0][..<headerEnd].split(separator: "\t", maxSplits: 1).map(String.init)
+            guard header.count == 2, let seconds = TimeInterval(header[0]) else { continue }
+            let id = ((header[1] as NSString).lastPathComponent as NSString).deletingPathExtension
+            guard let session = summary(head: Data(parts[0][parts[0].index(after: headerEnd)...].utf8), tail: Data(parts[1].utf8),
+                                         id: id, date: Date(timeIntervalSince1970: seconds), projectPath: nil),
+                  !(session.entrypoint ?? "").hasPrefix("sdk") else { continue }
+            found.append(session)
+        }
+        return found
+    }
+
+    /// The newest sessions on a machine reached over SSH; throws SSH's user-facing message.
+    public static func listRemote(destination: String, sshPort: Int?, limit: Int = 60) async throws -> [ClaudeSessionSummary] {
+        parseRemoteList(try await SSHTransport.run(destination: destination, sshPort: sshPort,
+                                                   remoteCommand: remoteListCommand(limit: limit), timeout: 120))
+    }
+
+    /// A remote session's conversation, read over SSH.
+    public static func loadRemote(_ session: ClaudeSessionSummary, destination: String, sshPort: Int?) -> (messages: [ChatMessage], model: String?) {
+        let file = SSHTransport.shellQuote(folderName(for: session.projectPath) + "/" + session.id + ".jsonl")
+        let command = SSHTransport.shellScript("cat \"\(remoteProjects)\"/\(file)")
+        guard let output = try? SSHTransport.runSync(destination: destination, sshPort: sshPort, remoteCommand: command, timeout: 180) else { return ([], nil) }
+        return messages(from: Data(output.utf8))
     }
 }

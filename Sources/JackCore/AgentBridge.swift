@@ -47,6 +47,7 @@ public struct ChatDelegation: Equatable {
     /// Added only to Normal runs. A task is the boundary of shared context: never copy this conversation's history.
     public static let normalDelegationInstructions = """
     Normal-mode delegation rules:
+    - Never use your own built-in subagent tools (Agent, Task, spawn). Every sub-agent must be started with create_agent so it runs inside Jack.
     - Treat every agent_id returned by Jack as a structured reference. Keep it and use that ID with send_message, get_agent_result and stop_agent; do not identify agents by title.
     - Give create_agent a self-contained task and only the short, relevant facts or paths it needs in its optional context field. Jack does not share your transcript with it.
     - Reuse an existing agent only when the user explicitly names one with an @ mention, or when that agent is already one of your children. Never search or expose unrelated conversations.
@@ -186,10 +187,19 @@ public struct ChatDelegation: Equatable {
                 return Self.result(id: id, ["tools": []])
             }
             let allowed = permissions[caller] ?? (true, false, false, false)
-            let delegationTools = allowed.normalMode && store?.lightModeEnabled == false ? Self.normalTools : Self.tools
-            let tools = (allowed.delegates ? delegationTools : []) + (allowed.images ? [Self.imageTool] : [])
+            let normalMode = allowed.normalMode && store?.lightModeEnabled == false
+            let delegationTools = normalMode ? Self.normalTools : Self.tools
+            var tools = (allowed.delegates ? delegationTools : []) + (allowed.images ? [Self.imageTool] : [])
                 + (allowed.notebooks && store?.lightModeEnabled == false ? Self.notebookTools : [])
-                + (allowed.normalMode && store?.lightModeEnabled == false ? Self.artifactTools : [])
+            if normalMode {
+                let conversation = store?.conversations.first { $0.id == caller }
+                tools += Self.artifactTools
+                if Self.allowsTerminal(conversation) { tools += Self.integratedTools }
+                else { tools += Self.integratedTools.filter { !($0["name"] as? String ?? "").hasPrefix("terminal_") } }
+                if let botID = conversation?.botAgentID {
+                    tools += Self.botToolDefinitions(for: store?.bots.agents.first { $0.id == botID })
+                }
+            }
             return Self.result(id: id, ["tools": tools])
         case "tools/call":
             let name = params["name"] as? String ?? ""
@@ -267,6 +277,10 @@ public struct ChatDelegation: Equatable {
         ["name": name, "description": description, "inputSchema": ["type": "object", "properties": properties, "required": required, "additionalProperties": false]]
     }
 
+    private static func allowsTerminal(_ conversation: ChatConversation?) -> Bool {
+        conversation?.provider != .codex || conversation?.mode == ChatRunMode.codexUnrestricted.id
+    }
+
     func call(_ name: String, arguments: [String: Any], caller: UUID) async -> (String, Bool) {
         guard let store else { return ("Jack is closing.", true) }
         guard let parent = store.conversations.first(where: { $0.id == caller }) else { return ("The calling conversation no longer exists.", true) }
@@ -288,6 +302,21 @@ public struct ChatDelegation: Equatable {
                 return ("Notebook tools are available only in Normal mode.", true)
             }
             return await notebookCall(name, arguments: arguments, conversation: parent, workspace: store.notebooks)
+        }
+        if name.hasPrefix("browser_") || name.hasPrefix("terminal_") {
+            guard permissions[caller]?.normalMode == true, !store.lightModeEnabled, let host = store.integratedTools else {
+                return ("Browser and terminal tools are available only in Normal mode.", true)
+            }
+            guard !name.hasPrefix("terminal_") || Self.allowsTerminal(parent) else {
+                return ("Use Codex's native shell with the current sandbox policy.", true)
+            }
+            return await host(name, arguments, parent)
+        }
+        if name.hasPrefix("bot_") || name.hasPrefix("channel_") {
+            guard permissions[caller]?.normalMode == true, !store.lightModeEnabled, parent.botAgentID != nil else {
+                return ("Jack Bot tools are available only to Jack Bot agents in Normal mode.", true)
+            }
+            return botCall(name, arguments: arguments, conversation: parent, store: store)
         }
         if name == "generate_image" { return await generateImage(arguments, caller: parent, store: store) }
         guard permissions[caller]?.delegates ?? true else { return ("Only the agent the user talks to can manage other agents.", true) }
@@ -494,12 +523,12 @@ struct HTTPResponse {
     var contentType: String?
 
     static func status(_ code: Int) -> HTTPResponse { HTTPResponse(status: code) }
-    static func json(_ value: Any) -> HTTPResponse {
-        HTTPResponse(status: 200, body: (try? JSONSerialization.data(withJSONObject: value)) ?? Data(), contentType: "application/json")
+    static func json(_ value: Any, status: Int = 200) -> HTTPResponse {
+        HTTPResponse(status: status, body: (try? JSONSerialization.data(withJSONObject: value)) ?? Data(), contentType: "application/json")
     }
 
     var data: Data {
-        let reason = [200: "OK", 202: "Accepted", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large", 503: "Service Unavailable"][status] ?? "Status"
+        let reason = [200: "OK", 202: "Accepted", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 413: "Payload Too Large", 429: "Too Many Requests", 503: "Service Unavailable"][status] ?? "Status"
         var head = "HTTP/1.1 \(status) \(reason)\r\nContent-Length: \(body.count)\r\nConnection: keep-alive\r\n"
         if let contentType { head += "Content-Type: \(contentType)\r\n" }
         if status == 405 { head += "Allow: POST, DELETE\r\n" }

@@ -3,7 +3,7 @@ import Foundation
 extension NotebookWorkspace {
     public static let agentInstructions = """
     Jack supports shared Jupyter notebooks in Normal mode through the jack MCP tools.
-    - Use notebook_open to open/create a .ipynb, read its current cells, ids, outputs and kernel state.
+    - Use notebook_open to open/create a .ipynb, list its cells, IDs and kernel state. Pass cell_id to read a source and text output preview.
       The user sees the same document and kernel. Use notebook_edit_cell for edits instead of rewriting
       the file on disk, so unsaved user changes and metadata are preserved.
     - Use notebook_run to execute a cell, or all code cells in order; outputs appear live in the user's
@@ -21,8 +21,9 @@ extension NotebookWorkspace {
 
 extension AgentBridge {
     static let notebookTools: [[String: Any]] = [
-        tool("notebook_open", "Open or create a Jupyter .ipynb in the shared editor; return cell ids, sources, outputs and kernel state. Existing unsaved edits are preserved.", [
-            "path": ["type": "string"], "create": ["type": "boolean", "description": "Create a new file if it does not exist. Never overwrites an existing file."]
+        tool("notebook_open", "Open or create a shared Jupyter .ipynb, then list cell IDs, source previews and kernel state. Pass cell_id for one cell's source and text output previews.", [
+            "path": ["type": "string"], "create": ["type": "boolean", "description": "Create the file if missing."],
+            "cell_id": ["type": "string"], "offset": ["type": "integer", "description": "Start at this zero-based cell index when listing."]
         ], required: ["path"]),
         tool("notebook_edit_cell", "Update, insert, delete or move a cell in the user's shared notebook and save it. All cell references are stable ids from notebook_open. Fails on external file conflicts.", [
             "path": ["type": "string"], "action": ["type": "string", "enum": ["update", "insert", "delete", "move"]],
@@ -52,13 +53,20 @@ extension AgentBridge {
             workspace.reveal?(conversation.id, path)
             switch name {
             case "notebook_open":
-                let data = try session.document.data()
-                let notebook = try JSONSerialization.jsonObject(with: data)
-                let result: [String: Any] = ["path": path, "dirty": session.dirty, "conflict": session.conflict,
-                                           "busy": session.busy, "kernel": session.kernelTitle,
-                                           "connected": session.connected, "notebook": notebook]
-                let text = String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
-                return (bounded(text), false)
+                let cells = session.document.cells
+                var result: [String: Any] = ["path": path, "dirty": session.dirty, "conflict": session.conflict,
+                                             "busy": session.busy, "kernel": session.kernelTitle, "connected": session.connected]
+                if let id = arguments["cell_id"] as? String {
+                    guard let cell = cells.first(where: { $0.id == id }) else { throw NotebookError.message("Unknown cell ID.") }
+                    result["cell"] = Self.cellPreview(cell, detailed: true)
+                } else {
+                    let offset = min(max(arguments["offset"] as? Int ?? 0, 0), cells.count)
+                    let page = cells.dropFirst(offset).prefix(40)
+                    result["cells"] = page.map { Self.cellPreview($0) }
+                    result["total_cells"] = cells.count
+                    if page.endIndex < cells.count { result["next_offset"] = page.endIndex }
+                }
+                return (try Self.notebookResult(result), false)
             case "notebook_edit_cell":
                 try session.save()
                 let id = arguments["cell_id"] as? String
@@ -83,14 +91,12 @@ extension AgentBridge {
             case "notebook_run":
                 let ids = (arguments["cell_id"] as? String).map { [$0] } ?? session.document.cells.filter { $0.kind == "code" }.map(\.id)
                 try await session.execute(cellIDs: ids)
-                let result = session.document.cells.filter { ids.contains($0.id) }.map { cell in
-                    ["id": cell.id, "execution_count": cell.executionCount.map { $0 as Any } ?? NSNull(),
-                     "outputs": cell.outputs.map { output -> Any in
-                         (try? JSONEncoder().encode(output)).flatMap { try? JSONSerialization.jsonObject(with: $0) } ?? NSNull()
-                     }] as [String: Any]
-                }
-                let text = String(decoding: try JSONSerialization.data(withJSONObject: result, options: [.prettyPrinted, .sortedKeys]), as: UTF8.self)
-                return (bounded(text), session.conflict)
+                let requested = Set(ids)
+                let cells = session.document.cells.lazy.filter { requested.contains($0.id) }.prefix(8)
+                return (try Self.notebookResult([
+                    "cells": cells.map { Self.cellPreview($0, detailed: ids.count == 1) },
+                    "requested_cells": ids.count,
+                ]), session.conflict)
             case "notebook_kernel":
                 switch arguments["action"] as? String {
                 case "status": break
@@ -109,7 +115,39 @@ extension AgentBridge {
             }
         } catch { return (error.localizedDescription, true) }
     }
-    private func bounded(_ text: String) -> String {
-        text.count > 128_000 ? String(text.prefix(128_000)) + "\n[Output truncated; full content is available in the shared editor and .ipynb.]" : text
+    private static func notebookResult(_ value: [String: Any]) throws -> String {
+        String(decoding: try JSONSerialization.data(withJSONObject: value, options: [.sortedKeys]), as: UTF8.self)
+    }
+
+    static func cellPreview(_ cell: NotebookCell, detailed: Bool = false) -> [String: Any] {
+        var result: [String: Any] = [
+            "id": cell.id, "kind": cell.kind,
+            "source": notebookText(cell.fields["source"], limit: detailed ? 12_000 : 160),
+            "output_count": cell.outputs.count,
+        ]
+        if let count = cell.executionCount { result["execution_count"] = count }
+        if detailed {
+            result["outputs"] = cell.outputs.prefix(8).compactMap { output -> [String: Any]? in
+                guard let fields = output.object else { return nil }
+                let mime = fields["data"]?.object ?? [:]
+                return ["type": fields["output_type"]?.text ?? "unknown", "mime_types": mime.keys.sorted(),
+                        "text": notebookText(fields["text"] ?? mime["text/plain"] ?? fields["traceback"] ?? fields["evalue"], limit: 1_500)]
+            }
+        }
+        return result
+    }
+
+    private static func notebookText(_ value: NotebookJSON?, limit: Int) -> String {
+        let parts = value?.array ?? (value.map { [$0] } ?? [])
+        var text = ""
+        var remaining = limit
+        for part in parts {
+            guard case .string(let line) = part else { continue }
+            let prefix = line.prefix(remaining)
+            text += prefix
+            remaining -= prefix.count
+            if prefix.endIndex < line.endIndex { return text + "…" }
+        }
+        return text
     }
 }

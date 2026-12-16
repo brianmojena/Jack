@@ -3,6 +3,26 @@ import XCTest
 import JackCore
 
 final class CustomizationTerminalTests: XCTestCase {
+    @MainActor func testCodexMCPClosesCompletedTerminalUnlessKeptOpen() async {
+        let workspace = WorkspaceSessions()
+        defer { workspace.terminateAll() }
+        let conversation = ChatConversation(projectPath: NSTemporaryDirectory(), provider: .codex)
+        let (output, failed) = await workspace.agentCall("terminal_run", [
+            "command": "printf 'mcp-output\\n'", "timeout_seconds": 3,
+        ], conversation: conversation)
+        XCTAssertFalse(failed)
+        XCTAssertTrue(output.contains("mcp-output"), output)
+        XCTAssertTrue(workspace.tabs(for: conversation.id).isEmpty)
+
+        let (keptOutput, keepFailed) = await workspace.agentCall("terminal_run", [
+            "command": "printf 'mcp-kept\\n'", "timeout_seconds": 3, "keep_open": true,
+        ], conversation: conversation)
+        XCTAssertFalse(keepFailed)
+        XCTAssertTrue(keptOutput.contains("terminal_id="), keptOutput)
+        XCTAssertTrue(keptOutput.contains("mcp-kept"), keptOutput)
+        XCTAssertEqual(workspace.tabs(for: conversation.id).count, 1)
+    }
+
     @MainActor func testTerminalColorsUpdateAfterSaveWithoutRestartingShell() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("jack-custom-terminal-theme-ui-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

@@ -82,6 +82,8 @@ final class CodexIntegrationTests: XCTestCase {
                     emit("item/agentMessage/delta", {"threadId": "thread", "itemId": "ready", "delta": "submitted"})
                     time.sleep(0.15)
                 send({"id": value["id"], "result": {"turn": {"id": "turn", "status": "inProgress"}}})
+                if scenario == "steer":
+                    emit("error", {"threadId": "thread", "turnId": "turn", "willRetry": True, "error": {"message": "Transient"}})
                 emit("turn/started", {"threadId": "thread", "turn": {"id": "turn", "status": "inProgress"}})
                 if scenario in ["permissions", "resolved", "light-permissions", "switch-light"]:
                     send({"id": "permission", "method": "item/permissions/requestApproval", "params": {"threadId": "thread", "turnId": "turn", "cwd": str(folder), "permissions": {"network": {"enabled": True}}}})
@@ -90,6 +92,10 @@ final class CodexIntegrationTests: XCTestCase {
                         emit("item/agentMessage/delta", {"threadId": "thread", "itemId": "ready", "delta": "ready"})
                 else:
                     emit("item/agentMessage/delta", {"threadId": "thread", "itemId": "ready", "delta": "ready"})
+            elif method == "turn/steer":
+                if scenario == "steer":
+                    send({"id": value["id"], "result": {"turnId": "turn"}})
+                completed()
             elif method == "turn/interrupt":
                 send({"id": value["id"], "result": {}})
                 emit("item/commandExecution/outputDelta", {"threadId": "thread", "itemId": "late", "delta": "late"})
@@ -169,6 +175,30 @@ final class CodexIntegrationTests: XCTestCase {
                 if scenario == "switch-light" { XCTAssertTrue(profile.isEmpty) }
                 else { XCTAssertEqual((profile["network"] as? [String: Any])?["enabled"] as? Bool, true) }
             }
+        }
+    }
+
+    @MainActor func testSteeringKeepsTurnAndDoesNotResendAnUnconfirmedMessage() async throws {
+        for scenario in ["steer", "unconfirmed"] {
+            let folder = try fixture(scenario)
+            let driver = CodexChatDriver(executable: folder.appendingPathComponent("codex").path)
+            let store = ChatStore(archive: ChatArchive(directory: folder.appendingPathComponent("archive")), preferences: nil, driverFactory: { _ in driver })
+            defer { store.shutdown(); try? FileManager.default.removeItem(at: folder) }
+            let id = try XCTUnwrap(store.create(projectPath: folder.path, provider: .codex))
+            store.send("start", to: id)
+            for _ in 0..<200 where !store.transcript(of: id).contains(where: { $0.text == "ready" }) { try await Task.sleep(for: .milliseconds(10)) }
+            store.send("follow-up", to: id)
+            XCTAssertTrue(store.canSteerWaitingMessage(id))
+            store.steerWaitingMessage(id)
+            for _ in 0..<200 where store.isBusy(id) { try await Task.sleep(for: .milliseconds(10)) }
+            let methods = wire(folder)
+            XCTAssertEqual(methods.filter { $0["method"] as? String == "turn/start" }.count, 1)
+            XCTAssertFalse(methods.contains { $0["method"] as? String == "turn/interrupt" })
+            let steer = methods.first { $0["method"] as? String == "turn/steer" }?["params"] as? [String: Any]
+            XCTAssertEqual(steer?["expectedTurnId"] as? String, "turn")
+            XCTAssertEqual(store.transcript(of: id).filter { $0.role == "user" && $0.text == "follow-up" }.count, scenario == "steer" ? 1 : 0)
+            XCTAssertEqual(store.recalled[id]?.text, scenario == "steer" ? nil : "follow-up")
+            XCTAssertFalse(store.transcript(of: id).contains { $0.role == "error" })
         }
     }
 
@@ -262,6 +292,16 @@ final class CodexIntegrationTests: XCTestCase {
         XCTAssertTrue(store.transcript(of: id).contains { $0.role == "user" && $0.text == "follow" })
         XCTAssertFalse(store.transcript(of: id).contains { $0.role == "error" || $0.id == "late" })
         XCTAssertNil(store.waiting[id])
+        for _ in 0..<200 where !wire(folder).contains(where: { $0["method"] as? String == "thread/resume" }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let requests = wire(folder)
+        let start = requests.first { $0["method"] as? String == "thread/start" }?["params"] as? [String: Any]
+        let resume = requests.first { $0["method"] as? String == "thread/resume" }?["params"] as? [String: Any]
+        XCTAssertEqual(start?["sandbox"] as? String, "workspace-write")
+        XCTAssertEqual(resume?["sandbox"] as? String, "workspace-write")
+        XCTAssertEqual(resume?["approvalPolicy"] as? String, "never")
+        XCTAssertEqual(resume?["excludeTurns"] as? Bool, true)
     }
 
     @MainActor func testSwitchingToLightDuringInterruptionReleasesSlotImmediately() async throws {

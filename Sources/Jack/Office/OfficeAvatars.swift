@@ -1,22 +1,36 @@
 import SwiftUI
+#if canImport(JackCore)
+import JackCore
+#endif
 
 /// Un personaje que se puede poner a un puesto de la oficina: su modelo (`<id>.usdz`) y su miniatura (`Avatar_<id>.png`),
 /// ambos salidos de Blender (ver `scripts/office_add_character.py` y `scripts/office_avatar_thumbnails.py`).
+/// Los de un mod traen sus propios archivos (`modelURL`, `thumbnailURL`) en lugar de los de la app.
 struct OfficeCharacter: Identifiable, Equatable {
     let id: String
     let name: String
+    var modelURL: URL?
+    var thumbnailURL: URL?
 
-    static let all = [
+    /// Los de serie; para añadir uno basta una línea aquí (más su `.usdz` y su miniatura).
+    static let builtIn = [
         OfficeCharacter(id: "REMY", name: "Remy"),
         OfficeCharacter(id: "CH31", name: "Ch31"),
         OfficeCharacter(id: "GIRL", name: "Chica"),
-        OfficeCharacter(id: "DEADPOOL", name: "Deadpool"),
-        OfficeCharacter(id: "LAMINE", name: "Lamine"),
-        OfficeCharacter(id: "FRANKLIN", name: "Franklin"),
     ]
 
+    /// Los de serie, con los que traen los mods activos: uno con el mismo id sustituye al de serie y los nuevos van al final.
+    static func available(mods: [OfficeCharacter]) -> [OfficeCharacter] {
+        var list = builtIn
+        for mod in mods {
+            if let index = list.firstIndex(where: { $0.id == mod.id }) { list[index] = mod } else { list.append(mod) }
+        }
+        return list
+    }
+
     var thumbnail: PlatformImage? {
-        Bundle.main.url(forResource: "Avatar_\(id)", withExtension: "png").flatMap { PlatformImage(contentsOfFile: $0.path) }
+        if modelURL != nil { return thumbnailURL.flatMap { PlatformImage(contentsOfFile: $0.path) } }
+        return Bundle.main.url(forResource: "Avatar_\(id)", withExtension: "png").flatMap { PlatformImage(contentsOfFile: $0.path) }
     }
 }
 
@@ -25,12 +39,25 @@ struct OfficeCharacter: Identifiable, Equatable {
     static let key = "officeAvatars"
 
     @Published private(set) var chosen: [String: String]
+    /// Los personajes disponibles y el que los mods ponen por defecto en cada puesto (en Light, solo los de serie y sin defectos).
+    @Published private(set) var characters = OfficeCharacter.builtIn
+    @Published private(set) var defaults: [String: String] = [:]
 
     init() {
         chosen = (UserDefaults.standard.dictionary(forKey: Self.key) as? [String: String]) ?? [:]
     }
 
-    func avatar(for slot: OfficeLayout.Slot) -> String { chosen[slot.id] ?? slot.file }
+    func configure(characters: [OfficeCharacter], defaults: [String: String]) {
+        if characters != self.characters { self.characters = characters }
+        if defaults != self.defaults { self.defaults = defaults }
+    }
+
+    /// El elegido por el usuario, si sigue disponible; si no, el que ponga un mod; si no, el de siempre del puesto.
+    func avatar(for slot: OfficeLayout.Slot) -> String {
+        [chosen[slot.id], defaults[slot.id]].lazy.compactMap { $0 }.first { id in characters.contains { $0.id == id } } ?? slot.file
+    }
+
+    func character(_ id: String) -> OfficeCharacter? { characters.first { $0.id == id } }
 
     func choose(_ avatar: String, for slot: OfficeLayout.Slot) {
         chosen[slot.id] = avatar
@@ -38,8 +65,21 @@ struct OfficeCharacter: Identifiable, Equatable {
     }
 }
 
+/// Lo que los mods activos cambian en la oficina (los da `OfficeHost.officeMods`; vacío en Light y en el iPhone).
+struct OfficeMods: Equatable {
+    /// Personajes nuevos o que sustituyen a uno de serie, con sus propios archivos.
+    var characters: [OfficeCharacter] = []
+    /// Personaje por defecto de cada puesto.
+    var slotDefaults: [String: String] = [:]
+    /// Personas de los personajes de mods, por id.
+    var personas: [String: OfficePersona] = [:]
+
+    static let none = OfficeMods()
+}
+
 /// El cuadro con los personajes disponibles, junto al personaje que se va a cambiar. Los que ya lleva otro puesto no se pueden elegir.
 struct OfficeAvatarPicker: View {
+    let characters: [OfficeCharacter]
     let current: String
     /// Los avatares que ya llevan otros puestos.
     let taken: Set<String>
@@ -52,10 +92,10 @@ struct OfficeAvatarPicker: View {
     @State private var hovered: String?
 
     /// Dos columnas hasta cuatro personajes; con más, tres.
-    private var columnCount: Int { OfficeCharacter.all.count > 4 ? 3 : 2 }
+    private var columnCount: Int { characters.count > 4 ? 3 : 2 }
     private var columns: [GridItem] { Array(repeating: GridItem(.fixed(92), spacing: 10), count: columnCount) }
     private var size: CGSize {
-        let rows = (OfficeCharacter.all.count + columnCount - 1) / columnCount
+        let rows = (characters.count + columnCount - 1) / columnCount
         return CGSize(width: CGFloat(columnCount) * 92 + CGFloat(columnCount - 1) * 10 + 28, height: CGFloat(rows) * 150 + CGFloat(rows - 1) * 10 + 64)
     }
 
@@ -85,7 +125,7 @@ struct OfficeAvatarPicker: View {
                 .buttonStyle(.plain)
             }
             LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(OfficeCharacter.all) { avatar in tile(avatar) }
+                ForEach(characters) { avatar in tile(avatar) }
             }
         }
         .padding(14)

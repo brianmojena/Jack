@@ -40,13 +40,16 @@ import XCTest
 }
 
 final class OfficePersonasTests: XCTestCase {
-    func testOnlyTheAddedAvatarsHaveAPersonality() {
-        for id in ["DEADPOOL", "LAMINE", "FRANKLIN"] {
-            let persona = OfficePersonas.persona(forAvatar: id)
-            XCTAssertNotNil(persona, id)
-            XCTAssertFalse(persona?.profile.isEmpty ?? true)
-        }
+    private let robot = OfficePersona(name: "Robot", profile: "Eres Robot, un androide meticuloso que habla en frases cortas.", about: "Robot, androide meticuloso de frases cortas.")
+
+    func testBuiltInAvatarsHaveNoPersonality() {
         for id in ["REMY", "CH31", "GIRL"] { XCTAssertNil(OfficePersonas.persona(forAvatar: id), id) }
+    }
+
+    func testModPersonaIsFoundByAvatarAndOnlyFromTheGivenMods() {
+        XCTAssertEqual(OfficePersonas.persona(forAvatar: "ROBOT", mods: ["ROBOT": robot]), robot)
+        XCTAssertNil(OfficePersonas.persona(forAvatar: "ROBOT"))
+        XCTAssertNil(OfficePersonas.persona(forAvatar: "REMY", mods: ["ROBOT": robot]))
     }
 
     @MainActor func testPersonalityGoesIntoThePrompt() async throws {
@@ -58,9 +61,9 @@ final class OfficePersonasTests: XCTestCase {
             sent = messages
             return AsyncThrowingStream { $0.yield(.text("Hola")); $0.finish() }
         }
-        let wade = try XCTUnwrap(OfficePersonas.persona(forAvatar: "DEADPOOL"))
-        _ = try await chatter.line(as: "Deadpool", persona: wade.profile, with: "Franklin", otherAbout: "Franklin, de GTA V", seed: "x", transcript: [], lightMode: false)
-        XCTAssertTrue(sent[0].content.contains("Wade Wilson"))
-        XCTAssertTrue(sent[0].content.contains("Franklin, de GTA V"))
+        let persona = try XCTUnwrap(OfficePersonas.persona(forAvatar: "ROBOT", mods: ["ROBOT": robot]))
+        _ = try await chatter.line(as: "Robot", persona: persona.profile, with: "Chica", otherAbout: "Chica, aficionada a las plantas", seed: "x", transcript: [], lightMode: false)
+        XCTAssertTrue(sent[0].content.contains("androide meticuloso"))
+        XCTAssertTrue(sent[0].content.contains("Chica, aficionada a las plantas"))
     }
 }

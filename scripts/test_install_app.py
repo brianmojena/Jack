@@ -31,6 +31,12 @@ class InstallationTests(unittest.TestCase):
         self.old_manifest = installer.manifest(self.destination)
         self.inode = self.destination.stat().st_ino
 
+    def test_live_activity_uses_extension_bootstrap(self):
+        # Calling SwiftUI's main directly crashes ExtensionFoundation before WidgetKit can render.
+        widget = self.source / 'Contents/PlugIns/JackActivity.appex/Contents/MacOS/JackActivity'
+        imports = subprocess.check_output(['nm', '-u', str(widget)], text=True)
+        self.assertIn('_NSExtensionMain', imports.split())
+
     def test_update_preserves_app_identity_and_previous_signed_files(self):
         backup = installer.install(self.source, self.destination, self.backups)
         self.assertEqual(self.destination.stat().st_ino, self.inode)
