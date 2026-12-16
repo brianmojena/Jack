@@ -36,6 +36,8 @@ public extension ChatModelChoice {
     /// Haiku 4.x and models before Opus 4.5 reject effort; Opus 4.5 lacks xhigh/max; the 4.6 family lacks xhigh.
     /// Haiku 5+ supports effort levels.
     static func claudeEfforts(for model: String) -> [String] {
+        // A local model: Claude Code sends the level to the server, which applies it if the model supports reasoning.
+        if model.hasPrefix(LocalModelProfile.idPrefix) { return ["low", "medium", "high"] }
         let id = model.lowercased()
         let unsupported = ["haiku-4", "claude-3", "sonnet-4-5", "sonnet-4-0", "sonnet-4-2", "opus-4-0", "opus-4-1", "opus-4-2"]
         if unsupported.contains(where: id.contains) { return [] }

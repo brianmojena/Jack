@@ -1881,7 +1881,10 @@ enum AntigravityTerminalError: LocalizedError {
                 }
             }
             var base = detectedClaudeModels ?? ChatModelChoice.claudeCatalog
-            if !lightModeEnabled { base += ChatModelChoice.claudeExact }
+            if !lightModeEnabled {
+                base += ChatModelChoice.claudeExact
+                base += LocalModelProfile.load().map { ChatModelChoice(id: $0.modelID, title: $0.title, subtitle: $0.model, efforts: ChatModelChoice.claudeEfforts(for: $0.modelID)) }
+            }
             catalog = base
         case .opencode: catalog = [ChatModelChoice(id: "", efforts: [])]
         case .stellar: catalog = Self.visibleStellarModels(localModels, lightMode: lightModeEnabled).map { ChatModelChoice(id: $0.id, title: $0.title, efforts: $0.efforts) }
