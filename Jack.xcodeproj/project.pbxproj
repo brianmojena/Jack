@@ -263,6 +263,7 @@
 		BCED9B8EDC4521B19FEB1A4E /* JackActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D993A9C6A4A507C81EBA623 /* JackActivityAttributes.swift */; };
 		BD4447C09BE49C1B2399D846 /* EffortSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC0A821FBD866D8C0AB0333 /* EffortSlider.swift */; };
 		BD7E8EEF57DEA9A44EE5136A /* OfficeBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A2D55B9C6EA259E65841DBB /* OfficeBrain.swift */; };
+		BE9FACEECA8FF76328DCFD52 /* ImageServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF81FB580849AEF68C68DC48 /* ImageServer.swift */; };
 		BF0828C79F9347C25D63A7E2 /* Avatar_LAMINE.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C4091408F121190C72E76A9 /* Avatar_LAMINE.png */; };
 		BF38477F58288B2D1279DF30 /* ChatModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D8A6CBC10C08DC5BE8F996 /* ChatModelPicker.swift */; };
 		C08C8130E28AF041A3DE64BB /* Avatar_GIRL.png in Resources */ = {isa = PBXBuildFile; fileRef = 89E0B4DD49D100A6788F4431 /* Avatar_GIRL.png */; };
@@ -699,6 +700,7 @@
 		EDDEBFA21588DEA184EEEF31 /* MobileOfficeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileOfficeView.swift; sourceTree = "<group>"; };
 		EE20CBCE09336DFA3CA28709 /* BatterySaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatterySaver.swift; sourceTree = "<group>"; };
 		EEB5D3C1C311E732214D3E5F /* ImagePlaygroundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePlaygroundViews.swift; sourceTree = "<group>"; };
+		EF81FB580849AEF68C68DC48 /* ImageServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageServer.swift; sourceTree = "<group>"; };
 		EFF06CBC57D40F317FC649F6 /* AgentUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUpdater.swift; sourceTree = "<group>"; };
 		F014AF06A134892ED194BA0A /* OfficeCardTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeCardTable.swift; sourceTree = "<group>"; };
 		F3CA9FD0CA60D6DFD0D58CB6 /* Schedules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Schedules.swift; sourceTree = "<group>"; };
@@ -822,6 +824,7 @@
 				8A45A93DAF44DBBC83A60C50 /* ExecutableResolver.swift */,
 				23A3C12F03AEFEE7243BF5C8 /* FlowDiagram.swift */,
 				BD49B26FBE95D7FD23912D74 /* Git.swift */,
+				EF81FB580849AEF68C68DC48 /* ImageServer.swift */,
 				39ED136E5E7B3612035F8AB0 /* IntegratedTools.swift */,
 				3A74557C47C15953992E8937 /* JackLog.swift */,
 				CCABA0283CE71A5F4ED877AC /* JackRemoteProtocol.swift */,
@@ -1683,6 +1686,7 @@
 				6EB861C0B842D3CECBD7F800 /* ExecutableResolver.swift in Sources */,
 				2B63503F337D59229C435107 /* FlowDiagram.swift in Sources */,
 				9E0D42BCAC6096551B207E07 /* Git.swift in Sources */,
+				BE9FACEECA8FF76328DCFD52 /* ImageServer.swift in Sources */,
 				ECD9FD900BC1F8DCEA52BD7C /* IntegratedTools.swift in Sources */,
 				CE4A748AA81B0389D7907972 /* JackLog.swift in Sources */,
 				DC0F7DC79D21E0C22DDD82F0 /* JackRemoteProtocol.swift in Sources */,
