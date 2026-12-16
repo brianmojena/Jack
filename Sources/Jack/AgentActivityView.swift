@@ -25,6 +25,13 @@ struct AgentActivityView: View {
         return "Preparando el siguiente paso"
     }
 
+    private var glyph: ThinkingGlyph.Variant {
+        guard !locating, let activity else { return .preparing }
+        if activity.role == "reasoning" { return .thinking }
+        if activity.role == "assistant" { return .writing }
+        return activity.role == "tool" && ["running", "inProgress", "pending"].contains(activity.status) ? .working : .preparing
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
             line
@@ -42,7 +49,7 @@ struct AgentActivityView: View {
             } else if status == .queued {
                 Image(systemName: "clock").font(.system(size: 10)).foregroundStyle(JackPalette.muted)
             } else {
-                ProgressView().controlSize(.mini)
+                ThinkingGlyph(variant: glyph).accessibilityHidden(true)
             }
             Text(title)
                 .font(.system(size: 11, weight: .medium))

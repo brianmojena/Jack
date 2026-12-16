@@ -5,6 +5,10 @@ import Foundation
 extension MacLink: OfficeHost {
     var lightModeEnabled: Bool { false }
 
+    /// Los mods de personalización solo existen en la Mac.
+    var officeMods: OfficeMods { .none }
+    func officeReport(_ message: String) {}
+
     /// El uso de Claude no viaja por Jack Remote: la tele enseña solo el logo.
     var officeUsage: ProviderUsage? { nil }
 

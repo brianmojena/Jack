@@ -72,6 +72,41 @@ final class AgentBridgeTests: XCTestCase {
         drivers[0].finish()
     }
 
+    @MainActor func testCodexSandboxHidesAndRejectsIntegratedTerminal() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("jack-bridge-tests-" + UUID().uuidString)
+        let store = ChatStore(archive: ChatArchive(directory: folder), preferences: nil)
+        defer { store.shutdown(); store.bridge.stop(); try? FileManager.default.removeItem(at: folder) }
+        let id = try XCTUnwrap(store.create(projectPath: folder.deletingLastPathComponent().path, provider: .codex))
+        _ = try await store.bridge.delegation(for: id, notebooks: true)
+        store.integratedTools = { _, _, _ in ("terminal reached", false) }
+        let (denied, failed) = await store.bridge.call("terminal_run", arguments: [:], caller: id)
+        XCTAssertTrue(failed)
+        XCTAssertTrue(denied.contains("native shell"))
+        let answer = await store.bridge.rpc(["id": 1, "method": "tools/list"], caller: id)
+        let tools = (answer?["result"] as? [String: Any])?["tools"] as? [[String: Any]] ?? []
+        XCTAssertFalse(tools.contains { $0["name"] as? String == "terminal_run" })
+        XCTAssertTrue(tools.contains { $0["name"] as? String == "browser_open" })
+        store.updateMode(id: id, mode: ChatRunMode.codexUnrestricted.id, supported: [.codexUnrestricted])
+        let (allowed, blocked) = await store.bridge.call("terminal_run", arguments: [:], caller: id)
+        XCTAssertFalse(blocked)
+        XCTAssertEqual(allowed, "terminal reached")
+    }
+
+    @MainActor func testNotebookPreviewBoundsTextAndOmitsBinaryOutputs() {
+        var cell = NotebookCell(source: String(repeating: "z", count: 20_000))
+        cell.outputs = [.object(["output_type": .string("display_data"), "data": .object([
+            "image/png": .string("binary"),
+            "text/plain": .array([.string(String(repeating: "x", count: 2000)), .string("later")]),
+        ])])]
+        let listing = AgentBridge.cellPreview(cell)
+        XCTAssertNil(listing["outputs"])
+        XCTAssertEqual((listing["source"] as? String)?.count, 161)
+        let outputs = AgentBridge.cellPreview(cell, detailed: true)["outputs"] as? [[String: Any]]
+        XCTAssertEqual((outputs?.first?["text"] as? String)?.count, 1501)
+        XCTAssertEqual(outputs?.first?["mime_types"] as? [String], ["image/png", "text/plain"])
+        XCTAssertFalse(String(describing: outputs).contains("binary"))
+    }
+
     // MARK: Helpers
 
     private struct Reply { var status: Int; var json: [String: Any]? }

@@ -165,6 +165,24 @@ public enum SSHTransport {
         return (true, path)
     }
 
+    /// One line with the machine's power, from Linux or macOS: "32 núcleos · 128 GB · carga 0.42".
+    public static var machineInfoCommand: String {
+        shellScript("""
+        c=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
+        m=$(awk '/MemTotal/{printf "%d",$2/1048576}' /proc/meminfo 2>/dev/null)
+        [ -n "$m" ] || m=$(( $(sysctl -n hw.memsize 2>/dev/null || echo 0) / 1073741824 ))
+        l=$(cut -d' ' -f1 /proc/loadavg 2>/dev/null || uptime | sed 's/.*averages*: //; s/[ ,].*//')
+        echo "$c núcleos · $m GB · carga $l"
+        """)
+    }
+
+    /// The machine's power line, or nil when SSH or the script fails.
+    public static func machineInfo(destination: String, sshPort: Int?) async -> String? {
+        guard let line = try? await run(destination: destination, sshPort: sshPort, remoteCommand: machineInfoCommand, timeout: 20) else { return nil }
+        let text = line.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? nil : text
+    }
+
     /// Runs `remoteCommand` on the machine and returns its stdout. Fails fast when
     /// keys are missing and kills the connection past `timeout` seconds.
     public static func run(destination: String, sshPort: Int?, remoteCommand: String, timeout: TimeInterval = 60) async throws -> String {
@@ -185,6 +203,8 @@ public enum SSHTransport {
         process.standardOutput = output
         process.standardError = errors
         do { try process.run() } catch { throw SSHError.failed("No se pudo lanzar ssh: \(error.localizedDescription)") }
+        // Drained while it runs: a pipe holds ~64 KB and ssh blocks on a longer answer until it times out.
+        let stdout = Drain(output), stderr = Drain(errors)
         let deadline = Date().addingTimeInterval(timeout)
         while process.isRunning, Date() < deadline { Thread.sleep(forTimeInterval: 0.1) }
         if process.isRunning {
@@ -192,11 +212,24 @@ public enum SSHTransport {
             throw SSHError.failed("La máquina remota tardó más de \(Int(timeout)) s en responder.")
         }
         guard process.terminationStatus == 0 else {
-            let detail = (String(data: errors.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? "")
+            let detail = String(decoding: stderr.finish(), as: UTF8.self)
                 .components(separatedBy: .newlines).first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             throw SSHError.failed("SSH falló\(detail.map { ": \($0)" } ?? ".") Revisa la máquina, el usuario y la clave.")
         }
-        return String(data: output.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8) ?? ""
+        // Lossy: a head/tail cut can split a UTF-8 character, which must not discard the whole answer.
+        return String(decoding: stdout.finish(), as: UTF8.self)
+    }
+
+    private final class Drain: @unchecked Sendable {
+        private var data = Data()
+        private let done = DispatchSemaphore(value: 0)
+        init(_ pipe: Pipe) {
+            DispatchQueue.global(qos: .utility).async { [self] in
+                data = pipe.fileHandleForReading.readDataToEndOfFile()
+                done.signal()
+            }
+        }
+        func finish() -> Data { done.wait(); return data }
     }
 
     /// Wraps a POSIX script so it runs under `sh` even when the remote login shell is exotic.

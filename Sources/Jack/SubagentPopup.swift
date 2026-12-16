@@ -7,7 +7,7 @@ struct SubagentPopup: View {
     let statuses: [UUID: ChatStatus]
     let onOpen: (UUID) -> Void
 
-    @State private var collapsed = false
+    @State private var collapsed = true
     @State private var hovered: UUID?
 
     private var shown: [ChatConversation] {

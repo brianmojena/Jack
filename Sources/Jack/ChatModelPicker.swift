@@ -35,10 +35,11 @@ struct ChatModelPicker: View {
     }
     private var modes: [ChatRunMode] {
         let base = conversation.provider == .opencode ? openCodeModes : ChatRunMode.choices(for: conversation.provider)
-        return allowsBypass && conversation.provider == .claude ? base + [ChatRunMode.bypass] : base
+        if conversation.provider == .codex, !store.lightModeEnabled { return base + [ChatRunMode.codexUnrestricted] }
+        return allowsBypass && (conversation.provider == .claude || conversation.provider == .antigravity) ? base + [ChatRunMode.bypass] : base
     }
     private var modeTitle: String {
-        modes.first { $0.id == conversation.mode }?.title ?? (conversation.mode ?? (conversation.provider == .opencode ? "Predeterminado" : conversation.provider == .claude || conversation.provider == .qoder ? "Manual" : "Normal"))
+        modes.first { $0.id == conversation.mode }?.title ?? ((store.lightModeEnabled && conversation.provider == .codex && conversation.mode == ChatRunMode.codexUnrestricted.id ? nil : conversation.mode) ?? (conversation.provider == .opencode ? "Predeterminado" : conversation.provider == .claude || conversation.provider == .qoder ? "Manual" : "Normal"))
     }
 
     /// Claude Code's colors for the modes that change what it may do without asking.
@@ -59,7 +60,7 @@ struct ChatModelPicker: View {
         case "plan": "list.bullet.clipboard"
         case "acceptEdits", "accept-edits": "pencil.line"
         case "auto", "dontAsk": "bolt.fill"
-        case ChatRunMode.bypass.id: "exclamationmark.shield.fill"
+        case ChatRunMode.bypass.id, ChatRunMode.codexUnrestricted.id: "exclamationmark.shield.fill"
         default: "hand.raised"
         }
     }
@@ -72,16 +73,18 @@ struct ChatModelPicker: View {
         case "auto": "Trabaja sin preguntar dentro del proyecto."
         case "acceptEdits", "accept-edits": "Edita archivos sin preguntar; pide para comandos."
         case "dontAsk": "No pregunta: solo hace lo ya permitido."
-        case ChatRunMode.bypass.id: "Sin ninguna confirmación. Solo en proyectos de confianza."
+        case ChatRunMode.bypass.id, ChatRunMode.codexUnrestricted.id: "Sin ninguna confirmación. Solo en proyectos de confianza."
         default: nil
         }
     }
     private func modeOption(id: String?, title: String) -> ModePopupButton.Option {
         .init(id: id, title: title, subtitle: modeSubtitle(id), symbol: modeSymbol(for: id), color: modeColor(for: id))
     }
-    /// Choosing a mode; Bypass asks first.
+    private var unrestrictedMode: ChatRunMode {
+        conversation.provider == .codex ? .codexUnrestricted : .bypass
+    }
     private func chooseMode(_ id: String?) {
-        if id == ChatRunMode.bypass.id, conversation.mode != id { confirmingBypass = true }
+        if id == unrestrictedMode.id, conversation.mode != id { confirmingBypass = true }
         else { store.updateMode(id: conversation.id, mode: id, supported: modes) }
     }
     private var modePopup: some View {
@@ -104,7 +107,9 @@ struct ChatModelPicker: View {
         switch conversation.provider {
         case .claude: return "Modo de permisos · ⇧⇥ para cambiar, también mientras trabaja. Bypass no pide ningún permiso"
         case .stellar: return "Manual pide permiso para editar y ejecutar; Aceptar ediciones solo para comandos; Auto no pregunta dentro del proyecto"
-        case .antigravity: return "Plan y Aceptar ediciones usan las reglas de permisos del CLI; Auto ejecuta sin preguntar"
+        case .antigravity: return "Los permisos se piden en el chat; Aceptar ediciones aprueba las ediciones y Auto también los comandos seguros"
+        case .codex where conversation.mode == ChatRunMode.codexUnrestricted.id && !store.lightModeEnabled:
+            return "Codex puede ejecutar fuera del proyecto sin pedir permisos"
         case .codex where conversation.mode == "auto": return "Auto ejecuta dentro del proyecto; las acciones que requieren permiso se deniegan"
         default: return "Modo de trabajo para el próximo mensaje"
         }
@@ -249,8 +254,7 @@ struct ChatModelPicker: View {
                     }
                     ForEach(modes) { mode in
                         Button {
-                            if mode.id == ChatRunMode.bypass.id, conversation.mode != mode.id { confirmingBypass = true }
-                            else { store.updateMode(id: conversation.id, mode: mode.id, supported: modes) }
+                            chooseMode(mode.id)
                         } label: {
                             if mode.id == conversation.mode { Label(mode.title, systemImage: "checkmark") }
                             else { Text(mode.title) }
@@ -271,13 +275,13 @@ struct ChatModelPicker: View {
                 .disabled(busy && !store.changesModeLive(conversation.id))
                 }
             }
-            .confirmationDialog("¿Activar el modo Bypass?", isPresented: $confirmingBypass, titleVisibility: .visible) {
-                Button("Activar Bypass", role: .destructive) {
-                    store.updateMode(id: conversation.id, mode: ChatRunMode.bypass.id, supported: modes)
+            .confirmationDialog("¿Activar \(unrestrictedMode.title)?", isPresented: $confirmingBypass, titleVisibility: .visible) {
+                Button("Activar \(unrestrictedMode.title)", role: .destructive) {
+                    store.updateMode(id: conversation.id, mode: unrestrictedMode.id, supported: modes)
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
-                Text("Claude Code ejecutará comandos y editará archivos sin pedir ninguna confirmación. Úsalo solo en proyectos y máquinas de confianza.")
+                Text("\(conversation.provider.title) ejecutará comandos y editará archivos fuera del proyecto sin pedir confirmación.")
             }
         }
         .foregroundStyle(JackPalette.accent)

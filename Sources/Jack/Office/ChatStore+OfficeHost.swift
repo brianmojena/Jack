@@ -5,6 +5,18 @@ import JackCore
 extension ChatStore: OfficeHost {
     var officeUsage: ProviderUsage? { usage[.claude] }
 
+    var officeMods: OfficeMods {
+        guard !lightModeEnabled else { return .none }
+        let center = customization
+        return OfficeMods(characters: center.officeCharacters.map { OfficeCharacter(id: $0.id, name: $0.name, modelURL: $0.modelURL, thumbnailURL: $0.thumbnailURL) },
+                          slotDefaults: center.officeSlotDefaults, personas: center.officePersonas)
+    }
+
+    func officeReport(_ message: String) {
+        guard !lightModeEnabled else { return }
+        customization.reportOfficeError(message)
+    }
+
     func officeCreate(_ task: String, provider: ChatProvider, model: String?) async -> UUID? {
         createLocating(task, provider: provider, model: model, projects: ProjectIndex.shared.ordered(recent: recentProjects))
     }

@@ -187,12 +187,19 @@ public struct ChatDelegation: Equatable {
                 return Self.result(id: id, ["tools": []])
             }
             let allowed = permissions[caller] ?? (true, false, false, false)
-            let delegationTools = allowed.normalMode && store?.lightModeEnabled == false ? Self.normalTools : Self.tools
-            let tools = (allowed.delegates ? delegationTools : []) + (allowed.images ? [Self.imageTool] : [])
+            let normalMode = allowed.normalMode && store?.lightModeEnabled == false
+            let delegationTools = normalMode ? Self.normalTools : Self.tools
+            var tools = (allowed.delegates ? delegationTools : []) + (allowed.images ? [Self.imageTool] : [])
                 + (allowed.notebooks && store?.lightModeEnabled == false ? Self.notebookTools : [])
-                + (allowed.normalMode && store?.lightModeEnabled == false ? Self.artifactTools + Self.integratedTools : [])
-                + (allowed.normalMode && store?.lightModeEnabled == false && store?.conversations.first(where: { $0.id == caller })?.botAgentID != nil
-                    ? Self.botToolDefinitions(for: store?.conversations.first(where: { $0.id == caller })?.botAgentID.flatMap { id in store?.bots.agents.first { $0.id == id } }) : [])
+            if normalMode {
+                let conversation = store?.conversations.first { $0.id == caller }
+                tools += Self.artifactTools
+                if Self.allowsTerminal(conversation) { tools += Self.integratedTools }
+                else { tools += Self.integratedTools.filter { !($0["name"] as? String ?? "").hasPrefix("terminal_") } }
+                if let botID = conversation?.botAgentID {
+                    tools += Self.botToolDefinitions(for: store?.bots.agents.first { $0.id == botID })
+                }
+            }
             return Self.result(id: id, ["tools": tools])
         case "tools/call":
             let name = params["name"] as? String ?? ""
@@ -270,6 +277,10 @@ public struct ChatDelegation: Equatable {
         ["name": name, "description": description, "inputSchema": ["type": "object", "properties": properties, "required": required, "additionalProperties": false]]
     }
 
+    private static func allowsTerminal(_ conversation: ChatConversation?) -> Bool {
+        conversation?.provider != .codex || conversation?.mode == ChatRunMode.codexUnrestricted.id
+    }
+
     func call(_ name: String, arguments: [String: Any], caller: UUID) async -> (String, Bool) {
         guard let store else { return ("Jack is closing.", true) }
         guard let parent = store.conversations.first(where: { $0.id == caller }) else { return ("The calling conversation no longer exists.", true) }
@@ -295,6 +306,9 @@ public struct ChatDelegation: Equatable {
         if name.hasPrefix("browser_") || name.hasPrefix("terminal_") {
             guard permissions[caller]?.normalMode == true, !store.lightModeEnabled, let host = store.integratedTools else {
                 return ("Browser and terminal tools are available only in Normal mode.", true)
+            }
+            guard !name.hasPrefix("terminal_") || Self.allowsTerminal(parent) else {
+                return ("Use Codex's native shell with the current sandbox policy.", true)
             }
             return await host(name, arguments, parent)
         }

@@ -34,7 +34,7 @@ START = LAST_OLD_FRAME + 1
 FPS = 30
 HIPS = "mixamorig:Hips"
 STANDING_HIPS = 1.2  # altura de las caderas (m) de las animaciones de Mixamo de pie
-CHARACTERS = {"REMY": {}, "CH31": {}, "GIRL": {}, "DEADPOOL": {}, "LAMINE": {}, "FRANKLIN": {"spin": 180, "delta_torso": True}}
+CHARACTERS = {"REMY": {}, "CH31": {}, "GIRL": {}}
 THINK_FRAMES, MOVE_FRAMES, IDLE_FRAMES = 96, 60, 4
 SLUMP_LIMIT = 75.0  # grados que se le quitan, como mucho, a la inclinación del tronco al perder
 # Altura de las manos (la mesa, 2.48, más un poco) y de la cadera sentada (con el personaje a 0.45 del suelo), en la sala.
@@ -393,7 +393,7 @@ def render_preview(rig, name, clips, folder, action):
     seat = Vector((4.45, -6.2, 0.45))
     rig.location = seat
     # Como al exportar: el giro extra de los esqueletos que vienen girados de fábrica (YAW de office_export_blender.py).
-    rig.rotation_euler = (math.radians(90), 0, math.radians(90 + (180 if name == "FRANKLIN" else 0)))
+    rig.rotation_euler = (math.radians(90), 0, math.radians(90))
     chair = bpy.data.objects["PROP_gaming_chair_02"]
     if chair.animation_data:
         chair.animation_data.action = None

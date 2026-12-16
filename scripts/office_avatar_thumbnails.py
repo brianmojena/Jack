@@ -1,6 +1,6 @@
 """Dibuja la miniatura de cada personaje de Office.blend (la que se ve al elegir avatar) en Resources/Office/Runtime.
 
-Uso: blender -b Resources/Office/Office.blend --python scripts/office_avatar_thumbnails.py -- REMY CH31 GIRL DEADPOOL
+Uso: blender -b Resources/Office/Office.blend --python scripts/office_avatar_thumbnails.py -- REMY CH31 GIRL NUEVO
 No guarda el .blend: mueve los personajes para fotografiarlos.
 """
 import math
@@ -11,7 +11,7 @@ import bpy
 from mathutils import Vector
 
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "Resources", "Office", "Runtime")
-YAW = {"FRANKLIN": 180}  # ver office_export_blender.py
+YAW = {}  # ver office_export_blender.py
 STAND_IDLE_FRAME = 589  # el clip «stand_idle» (de pie, quieto) empieza en 19,57 s a 30 fps
 
 

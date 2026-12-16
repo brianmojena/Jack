@@ -29,7 +29,7 @@ final class OfficeCardTalkerTests: XCTestCase {
             sent = messages
             return AsyncThrowingStream { continuation in continuation.yield(.text("Remy: «Yo no miento, jamás.»")); continuation.finish() }
         }
-        let speaker = OfficeCardTalker.Speaker(name: "Remy", profile: "Eres un cocinero.", game: "el Mentiroso", others: ["Ruben", "Lamine"])
+        let speaker = OfficeCardTalker.Speaker(name: "Remy", profile: "Eres un cocinero.", game: "el Mentiroso", others: ["Ruben", "Chica"])
         let line = try await talker.comment(on: "Ruben te acusa", as: speaker, secret: "Estás mintiendo.", chat: ["Ruben: ja"], lightMode: false)
         XCTAssertEqual(line, "Yo no miento, jamás.")
         XCTAssertTrue(sent.last?.content.contains("Estás mintiendo.") == true)

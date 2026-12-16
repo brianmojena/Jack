@@ -11,11 +11,13 @@ struct ChatTranscript: View, Equatable {
     let fontSize: CGFloat
     let ice: Bool
     let onPrompt: (String) -> Void
-    @State private var visibleCount = 100
+    @State private var visibleCount = 40
     /// The user scrolled up; the chat stops following until they return to the end.
     @State private var unfollowed = false
     /// The user is dragging, flicking or wheeling the transcript; only they can stop the chat from following.
     @State private var userScrolling = false
+    /// The chat on screen and how many messages it had when opened: only later ones animate in.
+    @State private var opened: (id: UUID, count: Int)?
 
     /// More air where the speaker changes, so each turn reads as its own block.
     private func turnSpacing(_ previous: String, _ current: String) -> CGFloat {
@@ -88,6 +90,7 @@ struct ChatTranscript: View, Equatable {
                                 copyText: copyText
                             )
                             .equatable()
+                            .modifier(JackEntrance(animated: opened.map { $0.id == conversation.id && index >= $0.count } ?? false))
                             .id(message.id)
                         }
                     }
@@ -136,11 +139,13 @@ struct ChatTranscript: View, Equatable {
             .onChange(of: conversation.id) { _, _ in
                 // Another agent took this chat: start at its end, with its newest messages.
                 unfollowed = false
-                visibleCount = 100
+                visibleCount = 40
+                opened = (conversation.id, conversation.messages.count)
                 proxy.scrollTo(Self.bottomID, anchor: .bottom)
             }
             // A second scroll after the first layout makes the rows in view appear.
             .onAppear {
+                opened = (conversation.id, conversation.messages.count)
                 DispatchQueue.main.async { proxy.scrollTo(Self.bottomID, anchor: .bottom) }
             }
             .overlay(alignment: .bottom) {
@@ -235,11 +240,11 @@ private struct ConversationWelcome: View {
                         .padding(.horizontal, 12).padding(.vertical, 10)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.jackPress(radius: 8))
                 }
             }
-            .background(JackPalette.panel, in: RoundedRectangle(cornerRadius: JackPalette.radius(10), style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: JackPalette.radius(10), style: .continuous).strokeBorder(JackPalette.hairline, lineWidth: JackPalette.borderWidth(0.5)))
+            .background(JackPalette.panel, in: RoundedRectangle(cornerRadius: JackPalette.radius(14), style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: JackPalette.radius(14), style: .continuous).strokeBorder(JackPalette.hairline, lineWidth: JackPalette.borderWidth(0.5)))
         }
         .frame(maxWidth: 520, alignment: .leading)
         .frame(maxWidth: .infinity)

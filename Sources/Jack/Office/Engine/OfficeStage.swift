@@ -168,10 +168,22 @@ import simd
         return rects
     }
 
-    /// Pone a un puesto el modelo de otro avatar (el archivo `<avatar>.usdz`); el personaje no se mueve ni deja lo que hacía.
-    func setAvatar(_ avatar: String, forSlot index: Int) async {
-        guard actors.indices.contains(index), let url = resources.url(avatar, "usdz"),
-              let model = try? await Entity(contentsOf: url) else { return }
+    /// Pone a un puesto el modelo de otro avatar (el archivo `<avatar>.usdz`, o `modelURL` si es de un mod); el personaje no se
+    /// mueve ni deja lo que hacía. Si el modelo de un mod no carga, el puesto lleva el suyo de serie y se devuelve el error.
+    @discardableResult func setAvatar(_ avatar: String, forSlot index: Int, modelURL: URL? = nil) async -> String? {
+        guard actors.indices.contains(index) else { return nil }
+        var failure: String?
+        var loaded: Entity?
+        if let modelURL {
+            do { loaded = try await Entity(contentsOf: modelURL) }
+            catch { failure = "No se pudo cargar el modelo del personaje «\(avatar)» (\(modelURL.lastPathComponent)): \(error.localizedDescription). Se usa el de serie." }
+        } else if let url = resources.url(avatar, "usdz") {
+            loaded = try? await Entity(contentsOf: url)
+        }
+        if loaded == nil, modelURL != nil, let file = layout?.slots[index].file, let url = resources.url(file, "usdz") {
+            loaded = try? await Entity(contentsOf: url)
+        }
+        guard let model = loaded else { return failure }
         let actor = actors[index]
         actor.replaceModel(with: model)
         if let reflection = actor.mirrorHolder { Self.flipCulling(reflection) }
@@ -183,6 +195,7 @@ import simd
                 groundedEntities += collect(model)
             }
         }
+        return failure
     }
 
     /// Manda a ducharse al personaje de un puesto (si la ducha está libre). Vuelve solo a su sofá al terminar.

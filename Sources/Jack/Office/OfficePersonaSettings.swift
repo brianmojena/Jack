@@ -18,6 +18,8 @@ import JackCore
     }
 
     @Published private(set) var entries: [String: Entry]
+    /// Las personas de los personajes de mods activos; mandan sobre las de la app (`OfficeHost.officeMods`).
+    @Published var mods: [String: OfficePersona] = [:]
 
     init() {
         entries = UserDefaults.standard.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
@@ -28,7 +30,7 @@ import JackCore
     func brain(for avatar: String) -> OfficeBrainChoice? { entry(for: avatar).brain }
 
     /// La personalidad que trae el avatar, si la trae.
-    func defaultProfile(for avatar: String) -> String? { OfficePersonas.persona(forAvatar: avatar)?.profile }
+    func defaultProfile(for avatar: String) -> String? { OfficePersonas.persona(forAvatar: avatar, mods: mods)?.profile }
 
     /// La personalidad escrita por el usuario, o la del avatar; no tiene en cuenta si está apagada.
     func storedProfile(for avatar: String) -> String? { entry(for: avatar).profile ?? defaultProfile(for: avatar) }
@@ -41,7 +43,7 @@ import JackCore
     /// La persona tal como la ven los modelos: sin personalidad si está apagada o si no tiene. `name` es cómo se llama en la oficina.
     func persona(forAvatar avatar: String, name: String) -> OfficePersona? {
         guard !isOff(avatar), let profile = storedProfile(for: avatar) else { return nil }
-        if entry(for: avatar).profile == nil, let original = OfficePersonas.persona(forAvatar: avatar) { return original }
+        if entry(for: avatar).profile == nil, let original = OfficePersonas.persona(forAvatar: avatar, mods: mods) { return original }
         return OfficePersona(name: name, profile: profile, about: Self.about(name: name, profile: profile))
     }
 

@@ -28,7 +28,7 @@ En Light el comando no aparece en la lista de `!` y se rechaza si lo escribes.
 
 ## Formato del paquete JSON
 
-Cada archivo UTF-8 debe contener `schemaVersion`, `id`, `name` y `commands`. No se generan valores por defecto para esos campos al importar; `commands` puede ser un arreglo vacío. `schemaVersion` debe ser `1`. `author`, `theme` y `layout` son opcionales. Los campos de `theme` y `layout` también son opcionales: si se omiten, se conservan los valores normales o el valor definido por un mod anterior.
+Cada archivo UTF-8 debe contener `schemaVersion`, `id`, `name` y `commands`. No se generan valores por defecto para esos campos al importar; `commands` puede ser un arreglo vacío. `schemaVersion` debe ser `1`. `author`, `theme`, `layout` y `office` son opcionales. Los campos de `theme` y `layout` también son opcionales: si se omiten, se conservan los valores normales o el valor definido por un mod anterior.
 
 - `id`: de 1 a 64 bytes ASCII, solo letras minúsculas, números, `-` y `_`. Debe coincidir con el nombre de archivo `<id>.json`; el uso de minúsculas evita colisiones en APFS.
 - `name`: de 1 a 120 bytes UTF-8. `author`, si se incluye, también admite hasta 120 bytes.
@@ -40,6 +40,32 @@ Cada archivo UTF-8 debe contener `schemaVersion`, `id`, `name` y `commands`. No 
 - Los booleanos de layout son `sidebarVisible`, `statusBarVisible` y `explorerVisible`.
 - Cada comando contiene `name`, `title`, `kind` y `content`. El nombre es un identificador ASCII de 1–64 bytes, único sin distinguir mayúsculas y minúsculas, y no puede coincidir con un comando integrado de Jack. Los títulos admiten hasta 120 bytes UTF-8. `kind` es `prompt` o `terminal`; el contenido admite hasta 20.000 bytes para prompts y 8.000 para terminal.
 - Un prompt sustituye cada marcador `{{args}}` por los argumentos del usuario. El contenido de terminal no interpola argumentos.
+
+## Personajes de la oficina 3D (`office`)
+
+Un mod puede cambiar los personajes de la oficina 3D (solo modo Normal; en Light no tiene efecto):
+
+```json
+{
+  "schemaVersion": 1,
+  "id": "robots",
+  "name": "Robots",
+  "commands": [],
+  "office": {
+    "characters": [
+      {"id": "ROBOT", "name": "Robot", "model": "robot.usdz", "thumbnail": "robot.png",
+       "persona": {"about": "Robot, androide meticuloso de frases cortas.", "profile": "Eres Robot, un androide meticuloso que habla en frases cortas."}}
+    ],
+    "slots": {"REMY": "ROBOT"}
+  }
+}
+```
+
+- `characters`: un `id` nuevo se añade al selector de avatares; uno igual al de un personaje de serie (`REMY`, `CH31`, `GIRL`…) sustituye su modelo, miniatura, nombre y persona. `id`: de 1 a 32 bytes ASCII, mayúsculas, números y `_`, empezando por letra. `name`: hasta 40 bytes. `persona` es opcional: `about` hasta 300 bytes y `profile` hasta 4.000.
+- `slots` (opcional): personaje por defecto de cada puesto (los ids de puesto están en `Resources/Office/Runtime/OfficeLayout.json`), mientras el usuario no elija otro. Si el personaje deja de estar disponible (mod desactivado o eliminado), el puesto vuelve al suyo de serie.
+- Los archivos viven en `Packs/<id del paquete>/` (junto a `<id>.json`, p. ej. `Packs/robots/robot.usdz`). `model` es un `.usdz` (hasta 100 MB) y `thumbnail` un `.png` o `.jpg` (hasta 5 MB); ambos son rutas relativas de hasta 4 tramos (`a-z A-Z 0-9 . _ -`, sin empezar por punto), sin `..`, sin `/` inicial y sin symlinks. Jack los comprueba al activar el mod; un personaje con archivos inválidos se descarta y se muestra el error.
+- **Requisito del modelo:** debe ser un personaje de Mixamo exportado con la misma línea de tiempo de animaciones que los de serie (los clips de `OfficeLayout.json`), por ejemplo con `scripts/office_add_character.py`, `scripts/office_export_blender.py` y `scripts/office-assets.sh`. Si el `.usdz` no carga, Jack usa el modelo de serie del puesto y muestra el error junto a los demás de personalización; nunca se cierra.
+- Con varios mods activos, el último habilitado gana (igual que con los comandos): el mismo `id` de personaje y el mismo puesto en `slots`.
 
 Los paquetes se validan antes de guardarse o activarse. Jack limita el tamaño antes de leer cada archivo, rechaza archivos que no sean regulares y no sigue symlinks ni abre FIFO. Una edición inválida conserva la última versión correcta en memoria y muestra el error; si se elimina el archivo, el mod desaparece.
 

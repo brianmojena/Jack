@@ -34,9 +34,11 @@ struct StripTab<Icon: View, Title: View>: View {
         }
         .padding(.leading, 11).padding(.trailing, 6)
         .frame(minWidth: width ?? 120, idealWidth: width ?? 180, maxWidth: width ?? 200, maxHeight: .infinity)
-        .background { if selected { selectionBackground } }
-        .overlay(alignment: .top) { if selected && style == .basic { Rectangle().fill(JackPalette.accent).frame(height: 1.5) } }
-        .overlay(alignment: .trailing) { if style == .basic { Rectangle().fill(JackPalette.hairline).frame(width: 1) } }
+        .background {
+            if selected { selectionBackground }
+            else if hovering { pill.fill(JackPalette.panel).padding(.vertical, 5).padding(.horizontal, 2) }
+        }
+        .animation(JackMotion.hover, value: hovering)
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
         .onHover { hovering = $0 }
@@ -44,15 +46,13 @@ struct StripTab<Icon: View, Title: View>: View {
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
-    /// Basic joins the selected tab to the chat below; Ice floats it as a glass lozenge.
-    @ViewBuilder private var selectionBackground: some View {
-        if style == .basic {
-            JackPalette.canvas
-        } else {
-            Color.clear
-                .jackGlass(in: RoundedRectangle(cornerRadius: JackPalette.radius(8), style: .continuous), basic: .clear)
-                .padding(.vertical, 5).padding(.horizontal, 2)
-        }
+    private var pill: RoundedRectangle { RoundedRectangle(cornerRadius: JackPalette.radius(8), style: .continuous) }
+
+    /// The selected tab floats as a lozenge: solid in Basic, glass in Ice.
+    private var selectionBackground: some View {
+        Color.clear
+            .jackGlass(in: pill, basic: JackPalette.selection)
+            .padding(.vertical, 5).padding(.horizontal, 2)
     }
 }
 
@@ -69,7 +69,7 @@ struct StripIconButton: View {
                 .background(active ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6), style: .continuous))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.jackPress)
         .foregroundStyle(active ? Color.primary : JackPalette.muted)
         .help(help)
     }
@@ -209,10 +209,10 @@ struct AgentTabStrip: View, Equatable {
                     .padding(.trailing, 6)
             }
             AdaptiveAgentTabs(tabs: tabs, selectedID: selectedID, onSelect: onSelect, onClose: onClose)
+                .contextMenu {
+                    if let onCloseAll { Button("Cerrar todos los chats abiertos", systemImage: "xmark.square", action: onCloseAll) }
+                }
             StripIconButton(symbol: "plus", help: "Nuevo agente (⌘N)", action: onNew).padding(.horizontal, 4)
-            if let onCloseAll, tabs.count > 1 {
-                StripIconButton(symbol: "xmark.square", help: "Cerrar todos los chats abiertos", action: onCloseAll).padding(.trailing, 4)
-            }
             // The pane switches sit on top of this space; see `WorkspaceToggles`.
             Color.clear.frame(width: WorkspaceToggles.width)
         }
@@ -222,10 +222,39 @@ struct AgentTabStrip: View, Equatable {
     }
 }
 
+/// The panes used less often, behind one button that shows which of them is open.
+struct WorkspaceMoreMenu: View {
+    static let tools: [WorkspaceTool] = [.browser, .simulator, .git, .flow, .artifacts]
+    let current: WorkspaceTool?
+    let onToggle: (WorkspaceTool) -> Void
+    let gitSession: GitSession?
+    let gitActionsAllowed: @MainActor () -> Bool
+    let onShowGit: () -> Void
+
+    var body: some View {
+        let open = current.flatMap { Self.tools.contains($0) ? $0 : nil }
+        Menu {
+            ForEach(Self.tools) { tool in
+                Button { onToggle(tool) } label: { Label(tool.title, systemImage: open == tool ? "checkmark" : tool.symbol) }
+            }
+            if let gitSession {
+                Menu("Acciones de Git") { GitQuickActionsMenu(session: gitSession, allowed: gitActionsAllowed, onShowGit: onShowGit) }
+            }
+        } label: {
+            Image(systemName: open?.symbol ?? "ellipsis").font(.system(size: 12.5))
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .frame(width: 28, height: 26)
+        .background(open != nil ? JackPalette.selection : .clear, in: RoundedRectangle(cornerRadius: JackPalette.radius(6), style: .continuous))
+        .help("Más paneles: navegador, simulador, Git, diagrama y artefactos")
+        .accessibilityLabel("Más paneles")
+    }
+}
+
 /// Switches for the terminal, browser, simulator and file panes. They observe the agent's tabs,
 /// so the highlighted tool follows the tab selected in the pane.
 struct WorkspaceToggles: View, Equatable {
-    static let width: CGFloat = 182
+    static let width: CGFloat = 126
     @ObservedObject var sessions: WorkspaceSessions
     let conversationID: UUID?
     let paneVisible: Bool
@@ -243,14 +272,9 @@ struct WorkspaceToggles: View, Equatable {
     var body: some View {
         let current = paneVisible ? conversationID.flatMap { sessions.selectedTab(for: $0)?.kind } : nil
         HStack(spacing: 2) {
+            StripIconButton(symbol: "curlybraces", active: current == .code, help: "Código en vivo") { onToggle(.code) }
             StripIconButton(symbol: "apple.terminal", active: current == .terminal, help: "Terminal (⌃`)") { onToggle(.terminal) }
-            StripIconButton(symbol: "globe", active: current == .browser, help: "Navegador (⇧⌘B)") { onToggle(.browser) }
-            StripIconButton(symbol: "iphone", active: current == .simulator, help: "Simulador de iOS (⇧⌘I)") { onToggle(.simulator) }
-            StripIconButton(symbol: "arrow.triangle.branch", active: current == .git, help: "Git (⇧⌘G)") { onToggle(.git) }
-                .contextMenu {
-                    if let gitSession { GitQuickActionsMenu(session: gitSession, allowed: gitActionsAllowed, onShowGit: onShowGit) }
-                }
-            StripIconButton(symbol: "flowchart", active: current == .flow, help: "Diagrama de flujo") { onToggle(.flow) }
+            WorkspaceMoreMenu(current: current, onToggle: onToggle, gitSession: gitSession, gitActionsAllowed: gitActionsAllowed, onShowGit: onShowGit)
             StripIconButton(symbol: "sidebar.right", active: explorerVisible, help: "Archivos del proyecto (⇧⌘E)", action: onToggleExplorer)
         }
         .disabled(conversationID == nil)
@@ -292,15 +316,9 @@ struct WorkspaceToolbarButtons: View {
     var body: some View {
         let current = paneVisible ? conversationID.flatMap { sessions.selectedTab(for: $0)?.kind } : nil
         ControlGroup {
+            toggle("Código", "curlybraces", on: current == .code, help: "Código en vivo") { onToggle(.code) }
             toggle("Terminal", "apple.terminal", on: current == .terminal, help: "Terminal (⌃`)") { onToggle(.terminal) }
-            toggle("Navegador", "globe", on: current == .browser, help: "Navegador (⇧⌘B)") { onToggle(.browser) }
-            toggle("Simulador", "iphone", on: current == .simulator, help: "Simulador de iOS (⇧⌘I)") { onToggle(.simulator) }
-            toggle("Git", "arrow.triangle.branch", on: current == .git, help: "Git (⇧⌘G)") { onToggle(.git) }
-                .contextMenu {
-                    if let gitSession { GitQuickActionsMenu(session: gitSession, allowed: gitActionsAllowed, onShowGit: onShowGit) }
-                }
-            toggle("Flujo", "flowchart", on: current == .flow, help: "Diagrama de flujo") { onToggle(.flow) }
-            toggle("Artefactos", "square.stack.3d.up", on: current == .artifacts, help: "Artefactos del proyecto") { onToggle(.artifacts) }
+            WorkspaceMoreMenu(current: current, onToggle: onToggle, gitSession: gitSession, gitActionsAllowed: gitActionsAllowed, onShowGit: onShowGit)
             toggle("Archivos", "sidebar.right", on: explorerVisible, help: "Archivos del proyecto (⇧⌘E)", action: onToggleExplorer)
         }
         .disabled(conversationID == nil)
@@ -453,7 +471,8 @@ private struct IceTab: View {
             .help("Cerrar pestaña")
         }
         .padding(.leading, 10).padding(.trailing, 6).frame(height: 26)
-        .background(selected ? JackPalette.selection : .clear, in: Capsule())
+        .background(selected ? JackPalette.selection : hovering ? JackPalette.panel : .clear, in: Capsule())
+        .animation(JackMotion.hover, value: hovering)
         .contentShape(Capsule())
         .onTapGesture(perform: onSelect)
         .onHover { hovering = $0 }

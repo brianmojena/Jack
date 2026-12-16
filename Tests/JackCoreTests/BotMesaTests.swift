@@ -326,6 +326,37 @@ import XCTest
         XCTAssertFalse(drivers.flatMap(\.prompts).contains { $0.contains("Tarea de Ana") }, "no child has been told anything")
     }
 
+    func testProposingAnExistingRoleReplacesItOnApprovalWithACleanBot() async throws {
+        _ = orchestrator.ask("revisa esto", principal: jack)
+        let first = try XCTUnwrap(try approve(["Revisor"]).first)
+        let oldConversation = try XCTUnwrap(store.bots.agents.first { $0.id == first.id }?.conversationID)
+        guard case .failure = orchestrator.propose(from: jack, rationale: "x", specs: [spec("revisor")]) else { return XCTFail("it is still working") }
+        orchestrator.stop(child: first.id)
+
+        let proposal = try XCTUnwrap(try? orchestrator.propose(from: jack, rationale: "otra vez", specs: [spec("revisor"), spec("Tests")]).get())
+        XCTAssertEqual(proposal.children.map(\.replaces), [first.id, nil])
+        XCTAssertTrue(proposal.children.first?.providerLabel.contains("sustituye") == true)
+        XCTAssertEqual(store.bots.agents.count, 2, "a proposal creates and removes nothing")
+        let agents = try XCTUnwrap(try? orchestrator.approve(proposal.id).get())
+        XCTAssertEqual(store.bots.agents.count, 3, "Revisor and Tests are new, the old Revisor is gone")
+        XCTAssertFalse(store.bots.agents.contains { $0.id == first.id })
+        let fresh = try XCTUnwrap(agents.first)
+        XCTAssertEqual(fresh.name, "revisor")
+        XCTAssertNotEqual(fresh.conversationID, oldConversation, "clean context: another conversation")
+        XCTAssertNil(store.conversations.first { $0.id == oldConversation }?.botAgentID, "the old chat stays, as an ordinary one")
+        XCTAssertEqual(orchestrator.session?.spawned, 3)
+        XCTAssertNil(orchestrator.session?.children[first.id])
+        XCTAssertEqual(orchestrator.session?.children[fresh.id], .working)
+    }
+
+    func testAnOldJackGetsTheCurrentInstructions() throws {
+        var old = try XCTUnwrap(orchestrator.principal())
+        old.instructions = "versión antigua"
+        store.bots.upsert(old)
+        XCTAssertEqual(orchestrator.ensurePrincipal(projectPath: "/elsewhere", choice: .cli(.claude)).instructions, BotOrchestrator.principalInstructions())
+        XCTAssertTrue(BotOrchestrator.principalInstructions().contains("el nombre de cada bot es su rol"))
+    }
+
     func testApprovingCreatesChildrenKeepingTheirPermissionModeAndGivesThemTheirTask() async throws {
         _ = orchestrator.ask("organiza el informe", principal: jack)
         let jackMode = store.conversations.first { $0.botAgentID == jack.id }?.mode
@@ -880,6 +911,27 @@ import XCTest
         defer { try? FileManager.default.removeItem(atPath: path) }
         XCTAssertNotEqual(path, work.path)
         XCTAssertTrue(FileManager.default.fileExists(atPath: path + "/a.txt"))
+    }
+
+    // MARK: tests_first
+
+    func testTestsFirstIsOptInShownInTheProposalAndPartOfTheChildsContract() async throws {
+        let plain = try launch(BotChildSpec(name: "Ana", instructions: "", task: "t"))
+        let tdd = try launch(BotChildSpec(name: "Beto", instructions: "", task: "t", testsFirst: true))
+        await wait { self.prompts.count >= 2 }
+        let proposal = try XCTUnwrap(orchestrator.proposals.last)
+        XCTAssertEqual(proposal.children.map(\.testsFirst), [true])
+        XCTAssertEqual(prompts.filter { $0.contains("primero un test que falle") }.count, 1, "only the bot that asked for it")
+        XCTAssertNotEqual(plain.id, tdd.id)
+    }
+
+    func testTestsFirstArrivesFromTheToolArguments() async throws {
+        let bridge = AgentBridge(store: store)
+        let jackChat = try XCTUnwrap(store.bots.agents.first { $0.id == jack.id }?.conversationID)
+        _ = try await bridge.delegation(for: jackChat)
+        let result = await bridge.call("bot_propose_team", arguments: ["rationale": "x", "bots": [["name": "Ana", "task": "t", "tests_first": true]]], caller: jackChat)
+        XCTAssertFalse(result.1, result.0)
+        XCTAssertEqual(orchestrator.proposals.last?.children.first?.testsFirst, true)
     }
 
     // MARK: verify_command

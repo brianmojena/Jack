@@ -263,6 +263,12 @@ private struct AgentExecutablesSettings: View {
     @AppStorage(ChatDriverFactory.claudeKeepAliveKey) private var claudeKeepAlive = 5
     @AppStorage(StellarServer.contextLengthKey) private var stellarContext = StellarServer.defaultContextLength
     @AppStorage(StellarServer.customServerURLKey) private var stellarServer = ""
+    @AppStorage(StellarServer.apiURLKey) private var apiURL = ""
+    @AppStorage(StellarServer.apiModelKey) private var apiModel = ""
+    @AppStorage(StellarServer.apiContextKey) private var apiContext = StellarServer.defaultAPIContextLength
+    @State private var apiKey = ""
+    @State private var apiStatus = ""
+    @State private var apiLoading = false
 
     var body: some View {
         Form {
@@ -284,6 +290,34 @@ private struct AgentExecutablesSettings: View {
                      ? "Stellar Code usa solo modelos locales: Ollama (11434, se inicia solo si está instalado), MLX (mlx_lm.server, 8080) y LM Studio (1234). Más contexto necesita más memoria."
                      : "Stellar usa Ollama (11434, se inicia solo si está instalado), MLX (8080) y LM Studio (1234). Puedes vincular un modelo de Ollama Cloud mediante tu sesión local de Ollama; la conversación y los archivos leídos se enviarán al servicio de nube y pueden consumir cuota de tu cuenta. Más contexto necesita más memoria.")
                     .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
+            }
+            if !store.lightModeEnabled {
+                Section {
+                    TextField("URL base", text: $apiURL, prompt: Text("https://api.ejemplo.com/v1"))
+                    TextField("Modelo (opcional)", text: $apiModel, prompt: Text("Solo si la API no da su lista"))
+                    TextField("Contexto si la API no lo indica", value: $apiContext, format: .number)
+                    SecureField("Clave de API", text: $apiKey)
+                        .onAppear { apiKey = StellarAPIKeychain.key() ?? "" }
+                        .onChange(of: apiKey) { _, value in StellarAPIKeychain.setKey(value) }
+                    Button(apiLoading ? "Buscando…" : "Buscar modelos") {
+                        apiLoading = true
+                        Task {
+                            do {
+                                let names = try await StellarModels.listRemoteAPIModels()
+                                apiStatus = names.isEmpty ? "La API no devolvió modelos." : "Elígelos en el selector de modelo de Stellar: " + names.joined(separator: ", ")
+                            } catch { apiStatus = error.localizedDescription }
+                            await store.refreshLocalModels()
+                            apiLoading = false
+                        }
+                    }
+                    .disabled(apiLoading)
+                    if !apiStatus.isEmpty { Text(apiStatus).font(.system(size: 11)).textSelection(.enabled) }
+                } header: {
+                    Text("Stellar Code · API remota")
+                } footer: {
+                    Text("Compatible con OpenAI y solo por HTTPS. La conversación y los archivos leídos se envían a ese servicio y pueden costar dinero. La clave se guarda en el Llavero.")
+                        .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
+                }
             }
             Section {
                 ProviderExecutableRow(provider: .codex, path: $codexPath, allowsScan: !store.lightModeEnabled, allowsUpdate: !store.lightModeEnabled)

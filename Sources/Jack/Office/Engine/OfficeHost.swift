@@ -15,6 +15,9 @@ import JackCore
     /// El uso de Claude, para la tele.
     var officeUsage: ProviderUsage? { get }
 
+    /// Los personajes que cambian los mods de personalización (solo en la Mac y fuera de Light; si no, `.none`).
+    var officeMods: OfficeMods { get }
+
     func modelChoices(for provider: ChatProvider) -> [ChatModelChoice]
     /// Un agente nuevo con `task`; la carpeta la elige el propio Jack (el de la Mac) según el encargo.
     func officeCreate(_ task: String, provider: ChatProvider, model: String?) async -> UUID?
@@ -23,4 +26,6 @@ import JackCore
     func select(_ id: UUID)
     func setUnread(_ id: UUID, _ unread: Bool)
     func updateSettings(id: UUID, model: String, effort: String)
+    /// Avisa de un fallo de los mods de la oficina (un modelo que no cargó) donde se muestran los errores de personalización.
+    func officeReport(_ message: String)
 }

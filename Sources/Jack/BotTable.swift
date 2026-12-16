@@ -475,7 +475,7 @@ struct BotTableView<Chat: View>: View {
                                         Text(child.providerLabel).font(BC.sf(10)).foregroundStyle(BC.dim)
                                     }
                                     Text(child.task).font(BC.sf(11)).foregroundStyle(BC.dim).lineLimit(3)
-                                    Text("Esfuerzo: \(child.effort)" + (child.isolate ? " · aislado" : "") + (child.acceptance.isEmpty ? "" : " · Criterios: \(child.acceptance)"))
+                                    Text("Esfuerzo: \(child.effort)" + (child.isolate ? " · aislado" : "") + (child.testsFirst ? " · test primero" : "") + (child.acceptance.isEmpty ? "" : " · Criterios: \(child.acceptance)"))
                                         .font(BC.sf(10)).foregroundStyle(BC.dim).lineLimit(2)
                                     if !child.verifyCommand.isEmpty {
                                         Text("Verificará con (se ejecuta cuando el bot termine, solo en modo Preguntar): \(child.verifyCommand)")

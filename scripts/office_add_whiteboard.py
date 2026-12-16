@@ -58,8 +58,8 @@ LAST_OLD_FRAME = 4025  # el final del clip `drink`, lo último que había
 START = LAST_OLD_FRAME + 1
 HIPS = "mixamorig:Hips"
 STAND_FRAME = 590     # un fotograma dentro del clip `stand_idle`
-YAW = {"FRANKLIN": 180}
-CHARACTERS = ["REMY", "CH31", "GIRL", "DEADPOOL", "LAMINE", "FRANKLIN"]
+YAW = {}
+CHARACTERS = ["REMY", "CH31", "GIRL"]
 # Las muñecas, en el espacio de quien dibuja (x: a su izquierda, y: delante, z: altura; el origen son sus pies).
 REACH = 1.0           # lo que se separa la muñeca del cuerpo, hacia la pizarra
 HAND_CENTER_X = -0.35  # su brazo derecho queda a este lado del cuerpo

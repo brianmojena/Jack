@@ -44,9 +44,7 @@ public struct TerminalWorkspaceEntry: Codable, Equatable, Identifiable, Sendable
         if !model.isEmpty { arguments += ["--model", model] }
         let effort = conversation.effort.trimmingCharacters(in: .whitespacesAndNewlines)
         if !effort.isEmpty { arguments += ["--effort", effort] }
-        if let mode = conversation.mode?.trimmingCharacters(in: .whitespacesAndNewlines), !mode.isEmpty {
-            arguments += ["--mode", mode]
-        }
+        arguments += ChatRunConfiguration.antigravityModeArguments(conversation.mode?.trimmingCharacters(in: .whitespacesAndNewlines))
         var seen = Set<String>()
         for directory in conversation.additionalDirectories where seen.insert(directory).inserted {
             arguments += ["--add-dir", directory]

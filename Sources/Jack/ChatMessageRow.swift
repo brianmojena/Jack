@@ -162,8 +162,11 @@ private struct CopyReplyButton: View {
         } label: {
             Label(copied ? "Copiado" : "Copiar respuesta", systemImage: copied ? "checkmark" : "doc.on.doc")
                 .font(.system(size: 11, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
+                .padding(.horizontal, 6).padding(.vertical, 3)
+                .contentShape(Rectangle())
         }
-        .buttonStyle(.borderless).foregroundStyle(JackPalette.muted)
+        .buttonStyle(.jackPress).foregroundStyle(JackPalette.muted)
         .help("Copiar la respuesta completa del agente")
     }
 }
@@ -478,7 +481,9 @@ struct ToolActivityRow: View {
                     Image(systemName: tool.symbol)
                         .font(.system(size: 11))
                         .foregroundStyle(failed ? JackPalette.red : JackPalette.muted)
-                        .frame(width: 16)
+                        .frame(width: 22, height: 22)
+                        .background(failed ? JackPalette.red.opacity(0.12) : JackPalette.panel,
+                                    in: RoundedRectangle(cornerRadius: JackPalette.radius(7), style: .continuous))
                     Text(tool.verb(running: running))
                         .font(.system(size: 12, weight: .semibold, design: design))
                         .foregroundStyle(JackPalette.secondaryText)
@@ -496,12 +501,12 @@ struct ToolActivityRow: View {
                 .padding(.horizontal, 6)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.jackPress)
 
             if isExpanded {
                 expandedContent(tool)
-                    .padding(.leading, 29)
-                    .transition(.opacity)
+                    .padding(.leading, 32)
+                    .transition(.opacity.combined(with: .offset(y: -4)))
             }
         }
     }

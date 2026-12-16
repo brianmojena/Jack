@@ -150,6 +150,7 @@ public struct ChatRunMode: Identifiable, Equatable {
     public init(id: String, title: String) { self.id = id; self.title = title }
     /// Claude Code's `bypassPermissions`: runs every tool without asking. Offered only by the Normal
     /// window, after a confirmation, and never part of the Shift+Tab cycle.
+    public static let codexUnrestricted = ChatRunMode(id: "unrestricted", title: "Sin restricciones")
     public static let bypass = ChatRunMode(id: "bypassPermissions", title: "Bypass")
     public static func choices(for provider: ChatProvider) -> [ChatRunMode] {
         switch provider {
@@ -330,6 +331,7 @@ public enum JackCommandCatalog {
         .init(name: "revisar", description: "Revisa los cambios del proyecto", argumentHint: "instrucciones opcionales"),
         .init(name: "presupuesto", description: "Avisa al acercarse al presupuesto de tokens", argumentHint: "20000 | off"),
         .init(name: "comandos", description: "Lista, crea o elimina plantillas personales", argumentHint: "crear nombre texto | eliminar nombre"),
+        .init(name: "flujo", description: "Encadena agentes por rol con revisiones y tu aprobación final", argumentHint: "tarea | plantilla | aplicar | descartar | parar"),
         .init(name: "mod", description: "Crea, instala o lista mods con el agente de código", argumentHint: "crear descripción | instalar ruta.json | listar")
     ]
     public static let defaults: [JackCommandTemplate] = [

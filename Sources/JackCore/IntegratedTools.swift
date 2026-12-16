@@ -27,7 +27,8 @@ extension AgentBridge {
             "script": ["type": "string"]], required: ["script"]),
         tool("browser_screenshot", "Save a PNG of the integrated browser's page and return its path.", [:], required: []),
         tool("terminal_run", "Run a shell command in Jack's integrated terminal, in your folder, and return its output when it ends. Long-running commands return the output so far after timeout_seconds with a terminal_id.", [
-            "command": ["type": "string"], "timeout_seconds": ["type": "integer", "description": "Defaults to 60, at most 600."]], required: ["command"]),
+            "command": ["type": "string"], "timeout_seconds": ["type": "integer", "description": "Defaults to 60, at most 600."],
+            "keep_open": ["type": "boolean", "description": "Keep the completed command visible. Defaults to false for Codex. Running commands stay open."]], required: ["command"]),
         tool("terminal_read", "Latest output of a terminal started with terminal_run. Defaults to the most recent one.", [
             "terminal_id": ["type": "string"]], required: []),
         tool("terminal_send", "Type text into a terminal that is still running (no newline is added). Use \\u{3} for Ctrl-C.", [

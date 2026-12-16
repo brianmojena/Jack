@@ -94,6 +94,7 @@ struct FileExplorer: View, Equatable {
     @ObservedObject var model: FileTreeModel
     let onAttach: (String) -> Void
     let onClose: () -> Void
+    var onView: ((String) -> Void)? = nil
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.model === rhs.model }
 
@@ -142,6 +143,7 @@ struct FileExplorer: View, Equatable {
 
     @ViewBuilder private func menu(_ entry: FileTreeModel.Entry) -> some View {
         if !entry.isDirectory {
+            if let onView { Button("Ver código", systemImage: "curlybraces") { onView(entry.path) } }
             Button("Adjuntar al chat", systemImage: "paperclip") { onAttach(entry.path) }
             Button("Abrir", systemImage: "arrow.up.forward.app") { open(entry) }
         }

@@ -49,6 +49,8 @@ targets:
         optional: true
     dependencies:
       - target: JackCore
+      - target: JackActivity
+        embed: true
       - package: SwiftTerm
       # jack-progress ships next to Jack's executable, where Bundle.main finds it.
       - target: jack-progress
@@ -67,6 +69,20 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ENABLE_APP_SANDBOX: NO
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks"
+  JackActivity:
+    type: app-extension
+    platform: macOS
+    deploymentTarget: "27.3"
+    sources:
+      - Sources/JackActivity
+      - Sources/Jack/JackActivityAttributes.swift
+      - Sources/Jack/JackActivityIntents.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.jack.desktop.activity
+        INFOPLIST_FILE: Resources/JackActivity-Info.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/JackActivity.entitlements
+        SKIP_INSTALL: YES
   # Jack en el iPhone: la oficina 3D con el mismo motor que la Mac (Sources/Jack/Office/Engine, compilado en las dos apps) y la
   # lógica pura de los juegos de JackCore. Agentes y modelos se los pide a la Mac de la red local.
   JackMobile:

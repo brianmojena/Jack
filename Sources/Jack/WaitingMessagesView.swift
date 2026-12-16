@@ -7,6 +7,7 @@ struct WaitingMessagesView: View {
     let provider: ChatProvider
     /// The agent reads them after its current step rather than when its turn ends.
     let readsWhileWorking: Bool
+    var onSteer: (() -> Void)? = nil
     let onSendNow: () -> Void
     let onEdit: (ChatQueuedMessage) -> Void
     let onRemove: (ChatQueuedMessage) -> Void
@@ -20,6 +21,13 @@ struct WaitingMessagesView: View {
                     .font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
                     .foregroundStyle(JackPalette.muted)
                 Spacer(minLength: 8)
+                if let onSteer {
+                    Button("Enviar al turno actual", action: onSteer)
+                        .font(.system(size: 11, weight: .medium))
+                        .buttonStyle(.plain)
+                        .foregroundStyle(JackPalette.accent)
+                        .help("Añade el primer mensaje en espera al turno activo de Codex")
+                }
                 Button(action: onSendNow) {
                     HStack(spacing: 4) {
                         Image(systemName: "bolt.fill").font(.system(size: 9))

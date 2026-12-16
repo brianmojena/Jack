@@ -32,6 +32,12 @@ struct JackApp: App {
                         appDelegate.workspace.suspendClaudeChat()
                     }
                     store.setLightMode(enabled)
+                    #if !SWIFT_PACKAGE
+                    if #available(macOS 27.3, *) {
+                        if enabled { JackLiveActivity.shared.stop() }
+                        else { JackLiveActivity.shared.start(store) }
+                    }
+                    #endif
                     if enabled {
                         CustomizationAppearance.shared.disable()
                     } else {
@@ -59,7 +65,7 @@ struct JackApp: App {
         .commands { JackCommands(updateChecker: updateChecker) }
 
         Settings {
-            SettingsView(store: store, updateChecker: updateChecker)
+            ReleasedWhenClosed { SettingsView(store: store, updateChecker: updateChecker) }
         }
 
         MenuBarExtra(isInserted: Binding(get: { batterySaver.isOn }, set: { _ in })) {
@@ -98,6 +104,15 @@ final class JackAppDelegate: NSObject, NSApplicationDelegate, UNUserNotification
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         workspace.terminateAll()
         store?.shutdown()
+        #if !SWIFT_PACKAGE
+        if #available(macOS 27.3, *), let ending = JackLiveActivity.shared.stop() {
+            Task {
+                await ending.value
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
+        #endif
         return .terminateNow
     }
 

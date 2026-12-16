@@ -46,19 +46,36 @@ extension WorkspaceSessions {
             let tab = open(.terminal, for: id, title: "Agente")
             let session = terminal(tab.id, conversation: id, directory: conversation.projectPath, directLaunch: TerminalProcessLaunch(executable: "/bin/zsh", arguments: ["-lc", command]))
             let timeout = min(max(arguments["timeout_seconds"] as? Int ?? 60, 1), 600)
-            for _ in 0..<(timeout * 10) { if session.hasExited { break }; try? await Task.sleep(for: .milliseconds(100)) }
-            let output = IntegratedTools.bounded(session.output)
-            return (session.hasExited ? output : "terminal_id=\(tab.id.uuidString) (still running)\n\(output)", false)
+            if !session.hasExited {
+                let deadline = Task { [weak session] in
+                    do { try await Task.sleep(for: .seconds(timeout)) }
+                    catch { return }
+                    let resume = session?.onProcessExit
+                    session?.onProcessExit = nil
+                    resume?()
+                }
+                await withCheckedContinuation { continuation in
+                    session.onProcessExit = { continuation.resume() }
+                }
+                deadline.cancel()
+            }
+            let output = session.output
+            let keepOpen = arguments["keep_open"] as? Bool ?? (conversation.provider != .codex)
+            if session.hasExited, !keepOpen { close(tab.id, for: id) }
+            if !session.hasExited { return ("terminal_id=\(tab.id.uuidString) (still running)\n\(output)", false) }
+            return (arguments["keep_open"] as? Bool == true ? "terminal_id=\(tab.id.uuidString)\n\(output)" : output, false)
         case "terminal_read", "terminal_send":
-            let tab = (arguments["terminal_id"] as? String).flatMap(UUID.init(uuidString:)).flatMap { wanted in tabs(for: id).first { $0.id == wanted && $0.kind == .terminal } }
-                ?? tabs(for: id).last { $0.kind == .terminal }
+            let terminals = tabs(for: id).filter { $0.kind == .terminal }
+            let tab = if let requested = arguments["terminal_id"] as? String {
+                terminals.first { $0.id == UUID(uuidString: requested) }
+            } else { terminals.last }
             guard let tab, let session = existingTerminal(tab.id) else { return ("No terminal. Start one with terminal_run.", true) }
             if name == "terminal_send" {
                 guard let text = arguments["text"] as? String else { return ("text is required.", true) }
                 session.type(text)
                 try? await Task.sleep(for: .milliseconds(500))
             }
-            return (IntegratedTools.bounded(session.output), false)
+            return (session.output, false)
         default:
             return ("Unknown tool \(name).", true)
         }
@@ -66,8 +83,28 @@ extension WorkspaceSessions {
 }
 
 extension TerminalSession {
-    /// Everything on the terminal's screen and scrollback, as text.
+    /// Copy only the portion of scrollback that can reach the tool result.
     var output: String {
-        String(decoding: view.getTerminal().getBufferAsData(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let terminal = view.getTerminal()
+        let first = terminal.buffer.totalLinesTrimmed
+        var lower = first
+        var upper = first + terminal.buffer.getCorrectBufferLength(terminal.rows)
+        while lower < upper {
+            let mid = lower + (upper - lower) / 2
+            if terminal.getScrollInvariantLine(row: mid) == nil { upper = mid }
+            else { lower = mid + 1 }
+        }
+        var lines: [String] = []
+        var characters = 0
+        var row = lower - 1
+        while row >= first, characters <= 20_000, let line = terminal.getScrollInvariantLine(row: row) {
+            let text = line.translateToString(trimRight: true)
+            if !lines.isEmpty || !text.isEmpty {
+                lines.append(text)
+                characters += text.count + 1
+            }
+            row -= 1
+        }
+        return IntegratedTools.bounded(lines.reversed().joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines))
     }
 }

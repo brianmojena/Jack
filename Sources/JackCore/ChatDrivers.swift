@@ -190,7 +190,11 @@ enum CodexProtocol {
                 }
                 return [.completed]
             }
-            if method == "error" { return [.failure((params["message"] as? String) ?? "Codex reported an error.")] }
+            if method == "error" {
+                if permissionProfiles, params["willRetry"] as? Bool == true { return [] }
+                let detail = permissionProfiles ? (params["error"] as? [String: Any])?["message"] as? String : nil
+                return [.failure(detail ?? (params["message"] as? String) ?? "Codex reported an error.")]
+            }
             return []
         }
         if let result = object["result"] as? [String: Any] {
@@ -242,6 +246,9 @@ final class CodexChatDriver: ProcessChatDriver {
     private var threadID: String?
     private var turnID: String?
     private var turnRequested = false
+    private var acceptsSteering = false
+    enum SteerResult { case accepted, rejected, unconfirmed }
+    private var steering: (id: Int, resolve: (SteerResult) -> Void)?
     private var energySaving = false
     private var interrupting: Task<Void, Never>?
     private var interruptRequestID: Int?
@@ -255,7 +262,30 @@ final class CodexChatDriver: ProcessChatDriver {
     }
 
     override var awaitsStopAcknowledgement: Bool { interrupting != nil }
+    var canSteer: Bool { !energySaving && acceptsSteering && turnID != nil && interrupting == nil && steering == nil }
+
+    func steer(_ message: ChatQueuedMessage, resolve: @escaping (SteerResult) -> Void) -> Bool {
+        guard canSteer, let process = child, let threadID, let turnID else { return false }
+        let requestID = id()
+        do {
+            try process.writeJSON(["id": requestID, "method": "turn/steer", "params": [
+                "threadId": threadID, "expectedTurnId": turnID, "clientUserMessageId": message.id,
+                "input": ChatRunConfiguration.codexInput(prompt: message.text, attachments: message.attachments),
+            ]])
+            steering = (requestID, resolve)
+            return true
+        } catch { return false }
+    }
+
+    private func resolveSteering(_ result: SteerResult) {
+        let pending = steering
+        steering = nil
+        pending?.resolve(result)
+    }
+
     override func close() {
+        acceptsSteering = false
+        resolveSteering(.unconfirmed)
         interrupting?.cancel(); interrupting = nil
         turnID = nil; threadID = nil; turnRequested = false; interruptRequestID = nil; sink = nil
         super.stop()
@@ -263,6 +293,7 @@ final class CodexChatDriver: ProcessChatDriver {
     override func setEnergySaving(_ enabled: Bool) {
         energySaving = enabled
         if enabled {
+            acceptsSteering = false
             for (id, pending) in pendingApprovals where pending.payload["method"] as? String == "item/permissions/requestApproval" {
                 if let rpcID = pending.payload["rpcID"] {
                     try? child?.writeJSON(["id": rpcID, "result": ["permissions": [:], "scope": "turn"]])
@@ -272,6 +303,7 @@ final class CodexChatDriver: ProcessChatDriver {
             }
             if interrupting != nil {
                 let completion = sink
+                resolveSteering(.unconfirmed)
                 close()
                 completion?(.completed)
             }
@@ -290,6 +322,7 @@ final class CodexChatDriver: ProcessChatDriver {
             await process.waitForExit()
             guard !Task.isCancelled, self.runGeneration == generation else { return }
             // Release Jack's slot even if an inherited stdout pipe never closes.
+            self.resolveSteering(.unconfirmed)
             self.sink?(.completed)
             self.close()
         }
@@ -315,12 +348,15 @@ final class CodexChatDriver: ProcessChatDriver {
         defer {
             if runGeneration == generation {
                 interrupting?.cancel(); interrupting = nil
+                acceptsSteering = false
+                resolveSteering(.unconfirmed)
                 turnID = nil; turnRequested = false; interruptRequestID = nil; sink = nil
             }
         }
         guard let executable = ExecutableResolver.resolve("codex", override: executableOverride ?? UserDefaults.standard.string(forKey: "providerExecutablePath.codex")) else { throw ChatDriverError.executableMissing("codex") }
         // Normal mode: subagents only through Jack's `create_agent`, never Codex's own.
-        let arguments = ["app-server", "--listen", "stdio://"] + (energySaving ? [] : ["-c", "features.multi_agent=false"]) + (delegation.map(ChatRunConfiguration.codexDelegation) ?? [])
+        let arguments = ["app-server", "--listen", "stdio://"] + (energySaving ? [] : ["-c", "features.multi_agent=false"])
+            + (delegation.map { ChatRunConfiguration.codexDelegation($0, deferTools: !energySaving && conversation.model.hasPrefix("gpt-6")) } ?? [])
         // The token travels in the environment, not in the command line other processes can read.
         let environment = (delegation.map { ["JACK_MCP_TOKEN": $0.token] } ?? [:]).merging(ProgressFiles.environment(for: conversation.id)) { _, new in new }
         let process = try begin(executable, arguments: arguments, directory: conversation.projectPath, environment: environment)
@@ -332,17 +368,32 @@ final class CodexChatDriver: ProcessChatDriver {
         try await waitForResponse(id: initID, process: process, reader: reader, generation: generation, onEvent: onEvent)
         initTimeout.cancel()
         try process.writeJSON(["method": "initialized", "params": [:]])
+        let instructions = energySaving
+            ? ChatRunConfiguration.agentInstructions(delegating: delegation?.delegates == true, images: delegation?.images == true, notebooks: delegation?.notebooks == true)
+            : ChatRunConfiguration.codexInstructions(delegation)
+        let policy = ChatRunConfiguration.codexPolicy(conversation, lightMode: energySaving)
+        let workspaceConfig: [String: Any]? = !energySaving && policy.restricted ? [
+            "sandbox_workspace_write": [
+                "writable_roots": ChatRunConfiguration.codexWritableRoots(conversation), "network_access": false,
+            ],
+        ] : nil
         if let saved = conversation.sessionID, !saved.isEmpty {
             var params: [String: Any] = ["threadId": saved]
-            if !energySaving { params["approvalPolicy"] = "never"; params["sandbox"] = "danger-full-access" }
-            if let instructions = ChatRunConfiguration.agentInstructions(delegating: delegation?.delegates == true, images: delegation?.images == true, notebooks: delegation?.notebooks == true, normalMode: delegation?.normalMode == true) { params["developerInstructions"] = instructions }
+            if !energySaving {
+                params["approvalPolicy"] = policy.approval
+                params["sandbox"] = policy.restricted ? "workspace-write" : "danger-full-access"
+                params["excludeTurns"] = true
+                params["config"] = workspaceConfig
+            }
+            if let instructions { params["developerInstructions"] = instructions }
             let requestID = id(); try process.writeJSON(["id": requestID, "method": "thread/resume", "params": params])
             try await waitForResponse(id: requestID, process: process, reader: reader, generation: generation, onEvent: onEvent)
             threadID = saved
         } else {
             let requestID = id()
-            var params: [String: Any] = ["cwd": conversation.projectPath, "model": nonempty(conversation.model), "approvalPolicy": energySaving ? "on-request" : "never", "sandbox": energySaving ? "workspace-write" : "danger-full-access"]
-            if let instructions = ChatRunConfiguration.agentInstructions(delegating: delegation?.delegates == true, images: delegation?.images == true, notebooks: delegation?.notebooks == true, normalMode: delegation?.normalMode == true) { params["developerInstructions"] = instructions }
+            var params: [String: Any] = ["cwd": conversation.projectPath, "model": nonempty(conversation.model), "approvalPolicy": energySaving ? "on-request" : policy.approval, "sandbox": policy.restricted ? "workspace-write" : "danger-full-access"]
+            params["config"] = workspaceConfig
+            if let instructions { params["developerInstructions"] = instructions }
             try process.writeJSON(["id": requestID, "method": "thread/start", "params": params])
             try await waitForResponse(id: requestID, process: process, reader: reader, generation: generation, onEvent: onEvent)
         }
@@ -365,6 +416,7 @@ final class CodexChatDriver: ProcessChatDriver {
             let target: [String: Any] = arguments.isEmpty ? ["type": "uncommittedChanges"] : ["type": "custom", "instructions": arguments]
             try process.writeJSON(["id": requestID, "method": "review/start", "params": ["threadId": threadID, "target": target]])
         default:
+            acceptsSteering = !energySaving
             try process.writeJSON(["id": requestID, "method": "turn/start", "params": ChatRunConfiguration.codexTurn(conversation, threadID: threadID, prompt: prompt, skill: skill, lightMode: energySaving)])
         }
         var completed = false
@@ -374,6 +426,11 @@ final class CodexChatDriver: ProcessChatDriver {
             guard let object = jsonObject(line) else { continue }
             let params = object["params"] as? [String: Any] ?? [:]
             let result = object["result"] as? [String: Any] ?? [:]
+            if let steering, object["method"] == nil, object["id"] as? Int == steering.id {
+                if let acceptedTurn = result["turnId"] as? String, acceptedTurn == turnID { resolveSteering(.accepted) }
+                else { resolveSteering(object["error"] != nil ? .rejected : .unconfirmed) }
+                continue
+            }
             if let incomingThread = params["threadId"] as? String, incomingThread != self.threadID { continue }
             if let incomingTurn = params["turnId"] as? String, let turnID, incomingTurn != turnID { continue }
             if let incomingTurn = (params["turn"] as? [String: Any])?["id"] as? String,
@@ -383,6 +440,10 @@ final class CodexChatDriver: ProcessChatDriver {
                     turnID = id
                     sendInterrupt()
                 }
+            }
+            if object["method"] as? String == "turn/completed" {
+                acceptsSteering = false
+                resolveSteering(.unconfirmed)
             }
             if object["method"] as? String == "turn/completed", interrupting != nil,
                (params["turn"] as? [String: Any])?["status"] as? String == "interrupted" {
@@ -401,6 +462,7 @@ final class CodexChatDriver: ProcessChatDriver {
                 String(describing: $0.payload["rpcID"] ?? "") == String(describing: object["id"] ?? "") && $0.payload["method"] as? String == object["method"] as? String
             }
             for event in events {
+                if !energySaving, case .failure(let message) = event { throw ChatDriverError.protocolFailure(message) }
                 emit(event, generation: generation, to: onEvent)
                 if case .completed = event { completed = true }
                 if case .failure(let message) = event { throw ChatDriverError.protocolFailure(message) }
@@ -411,11 +473,16 @@ final class CodexChatDriver: ProcessChatDriver {
             if completed { break }
         }
         if !completed {
+            resolveSteering(.unconfirmed)
             if interrupting != nil { emit(.completed, generation: generation, to: onEvent) }
             else { throw ChatDriverError.process(await process.failureDescription(default: "Codex app-server ended before the turn completed.")) }
         }
         await finish(process, generation: generation)
         } catch {
+            if runGeneration == generation {
+                acceptsSteering = false
+                resolveSteering(.unconfirmed)
+            }
             await finish(process, generation: generation)
             throw error
         }
@@ -453,8 +520,11 @@ final class CodexChatDriver: ProcessChatDriver {
         while let line = try await reader.next() {
             guard runGeneration == generation else { throw CancellationError() }
             guard let object = jsonObject(line) else { continue }
-            let events = CodexProtocol.event(object, session: &threadID, approvals: &pendingApprovals)
-            for event in events { emit(event, generation: generation, to: onEvent) }
+            let events = CodexProtocol.event(object, session: &threadID, approvals: &pendingApprovals, permissionProfiles: !energySaving)
+            for event in events {
+                if !energySaving, case .failure(let message) = event { throw ChatDriverError.protocolFailure(message) }
+                emit(event, generation: generation, to: onEvent)
+            }
             if object["id"] as? Int == id {
                 if let error = object["error"] as? [String: Any] { throw ChatDriverError.protocolFailure((error["message"] as? String) ?? "Codex initialization failed.") }
                 if let method = object["method"] as? String {
@@ -1287,9 +1357,45 @@ enum AntigravityProtocol {
     }
 }
 
-/// Antigravity CLI's headless protocol: one process per turn, resuming the previous
-/// `conversation_id`. It has no approval or mid-turn input channel, so Jack queues
-/// messages until the turn ends.
+/// `agy acp` did not answer its handshake, so the CLI is too old for it and the headless protocol runs instead.
+private struct ACPUnavailable: Error {}
+
+/// One request/response conversation with `agy acp`. Everything else the agent sends (updates and
+/// permission requests) goes to `onMessage` while a request waits for its answer.
+@MainActor
+private final class ACPConnection {
+    let process: StructuredChild
+    private let reader: StructuredLineReader
+    private var nextID = 0
+    var onMessage: ([String: Any]) -> Void = { _ in }
+
+    init(_ process: StructuredChild) {
+        self.process = process
+        reader = StructuredLineReader(process.lines)
+    }
+
+    func request(_ method: String, _ params: [String: Any]) async throws -> [String: Any] {
+        nextID += 1
+        let id = nextID
+        try process.writeJSON(["jsonrpc": "2.0", "id": id, "method": method, "params": params])
+        while let line = try await reader.next() {
+            try Task.checkCancellation()
+            guard let object = jsonObject(line) else { continue }
+            if object["method"] == nil, object["id"] as? Int == id {
+                if let error = object["error"] as? [String: Any] {
+                    throw ChatDriverError.protocolFailure(error["message"] as? String ?? "Antigravity rechazó \(method).")
+                }
+                return object["result"] as? [String: Any] ?? [:]
+            }
+            onMessage(object)
+        }
+        throw ChatDriverError.process(await process.failureDescription(default: "Antigravity se cerró antes de terminar."))
+    }
+}
+
+/// Antigravity speaks ACP (`agy acp`): one process per turn, resuming the previous session. Permission
+/// requests, `/` commands and images travel inside the chat. Older CLIs without ACP fall back to the
+/// headless NDJSON protocol, which has no approval channel and denies what needs a confirmation.
 private final class AntigravityChatDriver: ProcessChatDriver {
     override func run(conversation: ChatConversation, prompt: String, onEvent: @escaping @MainActor (ChatEvent) -> Void) async throws {
         try await run(conversation: conversation, prompt: prompt, delegation: nil, onEvent: onEvent)
@@ -1304,6 +1410,120 @@ private final class AntigravityChatDriver: ProcessChatDriver {
                                                           override: UserDefaults.standard.string(forKey: "providerExecutablePath.antigravity")) else {
             throw ChatDriverError.executableMissing("agy")
         }
+        do {
+            try await runACP(executable, conversation: conversation, prompt: prompt, delegation: delegation,
+                             generation: generation, onEvent: onEvent)
+        } catch is ACPUnavailable {
+            try await runHeadless(executable, conversation: conversation, prompt: prompt, delegation: delegation,
+                                  generation: generation, onEvent: onEvent)
+        }
+    }
+
+    private func runACP(_ executable: String, conversation: ChatConversation, prompt: String, delegation: ChatDelegation?,
+                        generation: UUID, onEvent: @escaping @MainActor (ChatEvent) -> Void) async throws {
+        var environment = ProgressFiles.environment(for: conversation.id)
+        if let delegation {
+            environment.merge(try AntigravityIntegration.environment(delegation: delegation)) { _, new in new }
+        }
+        var arguments = ["acp"]
+        if conversation.mode == ChatRunMode.bypass.id { arguments.append("--dangerously-skip-permissions") }
+        var seen = Set<String>()
+        let directories = (conversation.additionalDirectories + conversation.attachmentDirectories).filter { seen.insert($0).inserted }
+        for directory in directories { arguments += ["--add-dir", directory] }
+        let instructions = delegation == nil ? nil : ChatRunConfiguration.agentInstructions(
+            delegating: delegation?.delegates == true, images: delegation?.images == true,
+            notebooks: delegation?.notebooks == true, normalMode: delegation?.normalMode == true)
+        let serverHint = delegation == nil ? nil : "Jack's MCP tools are available through the server `jack_app`."
+        let text = [instructions, serverHint, ChatAttachments.promptText(prompt, attachments: conversation.turnAttachments)]
+            .compactMap { $0 }.joined(separator: "\n\n")
+        let process = try begin(executable, arguments: arguments, directory: conversation.projectPath, environment: environment)
+        let connection = ACPConnection(process)
+        let namespace = generation.uuidString.lowercased()
+        var state = AntigravityACP.State()
+        var sawText = false
+        connection.onMessage = { [unowned self] object in
+            guard runGeneration == generation else { return }
+            if let method = object["method"] as? String {
+                let params = object["params"] as? [String: Any] ?? [:]
+                if method == "session/update", let update = params["update"] as? [String: Any] {
+                    for event in AntigravityACP.updateEvents(update, namespace: namespace, state: &state, sawText: &sawText) {
+                        emit(event, generation: generation, to: onEvent)
+                    }
+                } else if let rpcID = object["id"] {
+                    if method == "session/request_permission" {
+                        let request = AntigravityACP.approval(rpcID: rpcID, params: params)
+                        pendingApprovals[request.approval.id] = request.pending
+                        emit(.approval(request.approval), generation: generation, to: onEvent)
+                    } else {
+                        // Jack declares no file-system or terminal capability, so anything else is unsupported.
+                        try? process.writeJSON(["jsonrpc": "2.0", "id": rpcID, "error": ["code": -32601, "message": "Method not found"]])
+                    }
+                }
+            }
+        }
+        do {
+            try await withTaskCancellationHandler {
+                do {
+                    _ = try await connection.request("initialize", ["protocolVersion": 1, "clientCapabilities": [String: Any](),
+                                                                    "clientInfo": ["name": "jack", "title": "Jack", "version": "1"]])
+                } catch {
+                    try Task.checkCancellation()
+                    guard runGeneration == generation else { throw CancellationError() }
+                    throw ACPUnavailable()
+                }
+                let base: [String: Any] = ["cwd": conversation.projectPath, "additionalDirectories": directories, "mcpServers": [Any]()]
+                var sessionID = ""
+                if let saved = conversation.sessionID, !saved.isEmpty,
+                   (try? await connection.request("session/resume", base.merging(["sessionId": saved]) { $1 })) != nil {
+                    sessionID = saved
+                } else {
+                    sessionID = try await connection.request("session/new", base)["sessionId"] as? String ?? ""
+                }
+                guard !sessionID.isEmpty else { throw ChatDriverError.protocolFailure("Antigravity no devolvió ninguna sesión.") }
+                emit(.session(sessionID), generation: generation, to: onEvent)
+                // Settings the CLI cannot honour (a retired model) must not stop the turn.
+                let model = conversation.model.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !model.isEmpty { _ = try? await connection.request("session/set_model", ["sessionId": sessionID, "modelId": model]) }
+                if let level = AntigravityACP.thoughtLevel(conversation.effort) {
+                    _ = try? await connection.request("session/set_config_option", ["sessionId": sessionID, "configId": "thought_level", "value": level])
+                }
+                if let mode = conversation.mode, !mode.isEmpty, mode != ChatRunMode.bypass.id {
+                    _ = try? await connection.request("session/set_mode", ["sessionId": sessionID, "modeId": mode])
+                }
+                let result = try await connection.request("session/prompt", [
+                    "sessionId": sessionID,
+                    "prompt": AntigravityACP.promptBlocks(text: text, attachments: conversation.turnAttachments)])
+                guard runGeneration == generation else { throw CancellationError() }
+                switch result["stopReason"] as? String ?? "end_turn" {
+                case "end_turn": emit(.completed, generation: generation, to: onEvent)
+                case "cancelled": emit(.failure("Antigravity canceló la ejecución."), generation: generation, to: onEvent)
+                case let reason: emit(.failure("Antigravity se detuvo: \(reason)."), generation: generation, to: onEvent)
+                }
+            } onCancel: {
+                process.terminate()
+            }
+        } catch {
+            await finish(process, generation: generation)
+            throw error
+        }
+        await finish(process, generation: generation)
+    }
+
+    /// Replies to a `session/request_permission` the user answered in the chat.
+    private func reply(_ pending: PendingApproval, choice: String) throws {
+        guard let process = child, let rpcID = pending.payload["rpcID"] else { throw ChatDriverError.invalidApproval("expired") }
+        try process.writeJSON(["jsonrpc": "2.0", "id": rpcID, "result": AntigravityACP.permissionResult(pending, choice: choice)])
+    }
+    override func resolve(_ pending: PendingApproval, allow: Bool) async throws {
+        try reply(pending, choice: allow ? "allow" : "deny")
+    }
+    override func respond(approvalID: String, choice: String, message: String?) async throws {
+        guard let pending = pendingApprovals.removeValue(forKey: approvalID) else { throw ChatDriverError.invalidApproval(approvalID) }
+        try reply(pending, choice: choice)
+    }
+
+    private func runHeadless(_ executable: String, conversation: ChatConversation, prompt: String, delegation: ChatDelegation?,
+                             generation: UUID, onEvent: @escaping @MainActor (ChatEvent) -> Void) async throws {
         if ChatCommand.parse(prompt) != nil {
             throw ChatDriverError.protocolFailure("Antigravity no admite comandos / dentro de una sesión de Jack. Escribe la tarea como texto.")
         }
@@ -1915,13 +2135,21 @@ public enum OpenCodeModelService {
 }
 
 /// Lists each provider's slash commands without starting a turn or spending tokens.
+let antigravityCommandsCacheKey = "antigravityCommandsCache"
+
 public enum ChatCommandService {
     public static func load(_ provider: ChatProvider, directory: String) async throws -> [ChatCommand] {
         switch provider {
         case .claude: return try await claude(directory: directory)
         case .stellar: return []
         case .codex: return try await codex(directory: directory)
-        case .antigravity, .qoder:
+        case .antigravity:
+            // Asking `agy acp` would leave an empty saved conversation per project, so the list of the last turn is reused.
+            let cached = UserDefaults.standard.data(forKey: antigravityCommandsCacheKey)
+                .flatMap { try? JSONDecoder().decode([ChatCommand].self, from: $0) } ?? []
+            if cached.isEmpty { throw ChatDriverError.protocolFailure("Antigravity informa de sus comandos al empezar la conversación.") }
+            return cached
+        case .qoder:
             throw ChatDriverError.protocolFailure("\(provider.title) no expone su lista de comandos por el protocolo headless.")
         case .opencode:
             return try await OpenCodeModelService.withServer(directory: directory) { root, password in
@@ -1963,33 +2191,64 @@ public enum ChatCommandService {
 }
 
 enum ChatRunConfiguration {
-    static func codexTurn(_ conversation: ChatConversation, threadID: String, prompt: String, skill: [String: Any]? = nil, lightMode: Bool = false) -> [String: Any] {
-        let mode = conversation.mode ?? "default"
+    static func codexPolicy(_ conversation: ChatConversation, lightMode: Bool) -> (restricted: Bool, approval: String) {
+        let unrestricted = !lightMode && conversation.mode == ChatRunMode.codexUnrestricted.id
+        return (!unrestricted, unrestricted || conversation.mode == "auto" ? "never" : "on-request")
+    }
+
+    static func codexInstructions(_ delegation: ChatDelegation?) -> String? {
+        var parts: [String] = ProgressFiles.isAvailable ? [ProgressFiles.helperInstructions] : []
+        if let delegation {
+            parts.append("Use Codex's native shell for routine commands. Find Jack's MCP tools via tool search when needed. Use Jack's browser and, if permitted, its terminal when the user needs a visible session.")
+            if delegation.delegates {
+                parts.append("""
+                Delegate only when requested or when work splits into independent parts. Use Jack's create_agent, not Codex subagents. Give children self-contained, non-overlapping tasks and only the context they need. Keep the returned agent_id. Wait with wait_for_agents, then read get_agent_result. Only address your own children and distinguish queued messages from delivery. Tell the user when a child needs their approval.
+                """)
+            }
+            if delegation.images { parts.append("Use generate_image for image requests. The user picks the generated image in Image Playground.") }
+            if delegation.notebooks { parts.append("Use notebook tools for shared Jupyter work. Edit with notebook_edit_cell to preserve unsaved changes. The user handles kernel input in Jack. Keep remote tokens out of notebook cells and replies.") }
+            parts.append("Use Jack's artifact tools for shared previews. Read the current version before updating and use expected_version to detect conflicts.")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
+    }
+
+    static func codexInput(prompt: String, attachments: [String], skill: [String: Any]? = nil) -> [[String: Any]] {
         var input: [[String: Any]] = [["type": "text", "text": prompt]]
         // Codex mentions skills as `$name`; the skill item tells it which file to load.
         if let skill, let name = skill["name"] as? String, let path = skill["path"] as? String {
             input = [["type": "text", "text": "$" + prompt.dropFirst()], ["type": "skill", "name": name, "path": path]]
         }
-        let attachments = conversation.turnAttachments
         if !attachments.isEmpty {
             input[0]["text"] = ChatAttachments.promptText(input[0]["text"] as? String ?? prompt, attachments: attachments)
             input += attachments.filter { ChatAttachments.imageType($0) != nil }.map { ["type": "localImage", "path": $0] }
         }
-        let sandbox: [String: Any] = lightMode ? ["type": "workspaceWrite", "writableRoots": [conversation.projectPath] + conversation.additionalDirectories + [ProgressFiles.directory(for: conversation.id).path], "networkAccess": false] : ["type": "dangerFullAccess"]
+        return input
+    }
+
+    static func codexWritableRoots(_ conversation: ChatConversation) -> [String] {
+        [conversation.projectPath] + conversation.additionalDirectories + [ProgressFiles.directory(for: conversation.id).path]
+    }
+
+    static func codexTurn(_ conversation: ChatConversation, threadID: String, prompt: String, skill: [String: Any]? = nil, lightMode: Bool = false) -> [String: Any] {
+        let mode = conversation.mode ?? "default"
+        let input = codexInput(prompt: prompt, attachments: conversation.turnAttachments, skill: skill)
+        let policy = codexPolicy(conversation, lightMode: lightMode)
+        let sandbox: [String: Any] = policy.restricted ? ["type": "workspaceWrite", "writableRoots": codexWritableRoots(conversation), "networkAccess": false] : ["type": "dangerFullAccess"]
         return ["threadId": threadID, "input": input,
-            "cwd": conversation.projectPath, "approvalPolicy": lightMode && mode != "auto" ? "on-request" : "never",
+            "cwd": conversation.projectPath, "approvalPolicy": policy.approval,
             "sandboxPolicy": sandbox,
             "model": nonempty(conversation.model), "effort": conversation.effort, "summary": "detailed",
             "collaborationMode": ["mode": mode == "plan" ? "plan" : "default", "settings": [
                 "model": nonempty(conversation.model), "reasoning_effort": conversation.effort,
                 "developer_instructions": NSNull()]]]
     }
-    static func codexDelegation(_ delegation: ChatDelegation) -> [String] {
+    static func codexDelegation(_ delegation: ChatDelegation, deferTools: Bool = false) -> [String] {
         // Values are TOML; the bearer token is read from JACK_MCP_TOKEN.
         ["-c", "mcp_servers.jack.url=\"\(delegation.url.absoluteString)\"",
          "-c", "mcp_servers.jack.bearer_token_env_var=\"JACK_MCP_TOKEN\"",
          "-c", "mcp_servers.jack.tool_timeout_sec=960",
          "-c", "mcp_servers.jack.default_tools_approval_mode=\"approve\""]
+        + (deferTools ? ["-c", "mcp_servers.jack.omit_tools_from=[\"direct\"]"] : [])
     }
     /// Inline OpenCode config: the Jack MCP server when delegating and the extra folders it may touch.
     static func openCodeConfig(_ conversation: ChatConversation, delegation: ChatDelegation?, blockNativeSubagents: Bool = false) -> String? {
@@ -2100,11 +2359,16 @@ enum ChatRunConfiguration {
         let model = conversation.model.trimmingCharacters(in: .whitespacesAndNewlines)
         if !model.isEmpty { arguments += ["--model", model] }
         if !conversation.effort.isEmpty { arguments += ["--effort", conversation.effort] }
-        if let mode = conversation.mode, !mode.isEmpty { arguments += ["--mode", mode] }
+        arguments += antigravityModeArguments(conversation.mode)
         var seen = Set<String>()
         for directory in (conversation.additionalDirectories + conversation.attachmentDirectories)
             where seen.insert(directory).inserted { arguments += ["--add-dir", directory] }
         return arguments
+    }
+    /// Bypass is not an `agy --mode`: it is the separate flag that approves every permission request.
+    static func antigravityModeArguments(_ mode: String?) -> [String] {
+        guard let mode, !mode.isEmpty else { return [] }
+        return mode == ChatRunMode.bypass.id ? ["--dangerously-skip-permissions"] : ["--mode", mode]
     }
     /// Qoder's argv for one turn. Permission answers travel on stdin, so the prompt is positional after `--`.
     static func qoderArguments(_ conversation: ChatConversation, prompt: String, delegation: ChatDelegation?) -> [String] {

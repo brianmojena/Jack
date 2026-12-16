@@ -163,6 +163,8 @@ enum AntigravityTerminalError: LocalizedError {
     private var lastReplies: [UUID: String] = [:]
     /// Orchestrators blocked in wait_for_agents; they don't take a concurrency slot from their sub-agents.
     private var delegatedWaits: [UUID: Int] = [:]
+    /// `!flujo` runs, by the chat that started them.
+    var pipelineRuns: [UUID: PipelineRun] = [:]
     public lazy var bridge = AgentBridge(store: self)
     /// Jack Remote for Pixel; created on first use, and never in Light mode.
     var remoteServer: JackRemoteServer?
@@ -354,6 +356,7 @@ enum AntigravityTerminalError: LocalizedError {
         self.loadCommandList = commandLoader ?? { try await ChatCommandService.load($0, directory: $1) }
         self.archive = archive
         usageLedger = UsageLedger(url: archive.directory.appendingPathComponent("usage.jsonl"))
+        if !lightMode { usageLedger.repairRunningCostOnce() }
         let templateURL = archive.directory.appendingPathComponent("commands.json")
         if FileManager.default.fileExists(atPath: templateURL.path) {
             do { jackTemplates = try JSONDecoder().decode([JackCommandTemplate].self, from: Data(contentsOf: templateURL)) }
@@ -550,8 +553,10 @@ enum AntigravityTerminalError: LocalizedError {
         usageRefresh = Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled, let self, !self.stopped, !self.lightModeEnabled else { return }
+            defer { self.usageRefresh = nil }
+            if provider == .codex, let value = self.usage[.codex], !value.isCached, !value.windows.isEmpty,
+               value.windows.allSatisfy({ $0.remainingPercent != nil && Date().timeIntervalSince($0.observedAt) < 60 }) { return }
             await self.refreshUsage([provider])
-            self.usageRefresh = nil
         }
     }
     func mergeUsage(_ update: ProviderUsage) {
@@ -754,6 +759,28 @@ enum AntigravityTerminalError: LocalizedError {
     /// discovering joins the choice, like the local flow.
     private func placeRemote(_ id: UUID, conversation: ChatConversation) {
         guard let endpoint = conversation.remote, endpoint.isValid else { return }
+        // "Sin carpeta": "~" stands for the other machine's home, read once over SSH, then it starts like any resolved folder.
+        if endpoint.remotePath == "~" {
+            locating.insert(id)
+            statuses[id] = .running
+            locateTasks[id] = Task { [weak self] in
+                let home = try? await SSHTransport.run(destination: endpoint.destination, sshPort: endpoint.sshPort,
+                                                       remoteCommand: SSHTransport.shellScript("printf %s \"$HOME\""), timeout: 30)
+                guard let self, !Task.isCancelled, !self.stopped else { return }
+                self.locateTasks[id] = nil
+                self.locating.remove(id)
+                guard let index = self.conversations.firstIndex(where: { $0.id == id }) else { self.statuses[id] = nil; return }
+                guard let home = home?.trimmingCharacters(in: .whitespacesAndNewlines), home.hasPrefix("/") else {
+                    self.statuses[id] = .idle
+                    self.conversations[index].messages.append(ChatMessage(role: "jack", text: "No pude leer la carpeta personal de \(endpoint.displayName). Revisa la conexión SSH."))
+                    self.save(id)
+                    return
+                }
+                self.conversations[index].remote?.remotePath = home
+                self.place(id)
+            }
+            return
+        }
         // Already resolved (e.g. set by hand): just move in and start.
         if let resolved = endpoint.remotePath, resolved.hasPrefix("/") {
             guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
@@ -875,13 +902,15 @@ enum AntigravityTerminalError: LocalizedError {
     /// Adds Claude Code sessions in bulk without reading their history, which each one reads when it first opens.
     /// Sessions already in Jack and folders that no longer exist are skipped. Returns how many were added.
     @discardableResult
-    public func importClaudeSessions(_ sessions: [ClaudeSessionSummary]) -> Int {
+    public func importClaudeSessions(_ sessions: [ClaudeSessionSummary], remote: ChatRemoteEndpoint? = nil) -> Int {
         var known = Set(conversations.compactMap { $0.provider == .claude ? $0.sessionID : nil })
         var added = 0
         for session in sessions where known.insert(session.id).inserted {
             var isDirectory: ObjCBool = false
-            guard session.projectPath.hasPrefix("/"), FileManager.default.fileExists(atPath: session.projectPath, isDirectory: &isDirectory), isDirectory.boolValue else { continue }
+            // On a remote machine the folder is checked when the agent runs there, not on this disk.
+            guard session.projectPath.hasPrefix("/"), remote != nil || (FileManager.default.fileExists(atPath: session.projectPath, isDirectory: &isDirectory) && isDirectory.boolValue) else { continue }
             var conversation = ChatConversation(title: String(session.title.prefix(120)), projectPath: session.projectPath, provider: .claude, model: session.model, sessionID: session.id, updatedAt: session.updatedAt)
+            if let remote { conversation.remote = ChatRemoteEndpoint(destination: remote.destination, sshPort: remote.sshPort, remotePath: session.projectPath) }
             conversation.effort = Self.clamp(conversation.effort, to: supportedEfforts(provider: .claude, model: conversation.model))
             conversation.pendingClaudeHistory = true
             conversations.append(conversation)
@@ -900,8 +929,11 @@ enum AntigravityTerminalError: LocalizedError {
               let session = conversation.sessionID, readingClaudeHistory.insert(id).inserted else { return }
         let summary = ClaudeSessionSummary(id: session, title: conversation.title, projectPath: conversation.projectPath, updatedAt: conversation.updatedAt)
         let read = readClaudeSession
+        let remote = conversation.remote
         Task {
-            let history = await Task.detached(priority: .userInitiated) { read(summary) }.value
+            let history = await Task.detached(priority: .userInitiated) {
+                remote.map { ClaudeSessions.loadRemote(summary, destination: $0.destination, sshPort: $0.sshPort) } ?? read(summary)
+            }.value
             readingClaudeHistory.remove(id)
             guard let index = conversations.firstIndex(where: { $0.id == id }) else { return }
             if !loaded.contains(id) {
@@ -1344,6 +1376,37 @@ enum AntigravityTerminalError: LocalizedError {
         if !preservingApproval, runs[id] != nil, let driver = drivers[id], driver.keepsAlive { message.sent = driver.inject(message, conversation: conversations[index]) }
         waiting[id, default: []].append(message)
     }
+    public func canSteerWaitingMessage(_ id: UUID) -> Bool {
+        guard !lightModeEnabled, !stoppingRuns.contains(id), statuses[id] == .running,
+              let message = waiting[id]?.first, !message.sent, ChatCommand.parse(message.text) == nil else { return false }
+        return (drivers[id] as? CodexChatDriver)?.canSteer == true
+    }
+
+    public func steerWaitingMessage(_ id: UUID) {
+        guard canSteerWaitingMessage(id), let message = waiting[id]?.first,
+              let driver = drivers[id] as? CodexChatDriver, let generation = runGenerations[id] else { return }
+        guard driver.steer(message, resolve: { [weak self] result in
+            guard let self, self.runGenerations[id] == generation,
+                  let index = self.conversations.firstIndex(where: { $0.id == id }) else { return }
+            switch result {
+            case .accepted:
+                self.receiveDelivered(message.id, text: message.text, at: index)
+            case .rejected where !self.stoppingRuns.contains(id):
+                if let queued = self.waiting[id]?.firstIndex(where: { $0.id == message.id }) {
+                    self.waiting[id]?[queued].sent = false
+                }
+            case .rejected, .unconfirmed:
+                self.waiting[id]?.removeAll { $0.id == message.id }
+                if self.waiting[id]?.isEmpty == true { self.waiting[id] = nil }
+                self.recallWaiting([message], for: id)
+                if case .unconfirmed = result {
+                    self.jackNotice("Codex no confirmó el mensaje. Se devolvió al borrador.", to: id)
+                }
+            }
+        }) else { return }
+        waiting[id]?[0].sent = true
+    }
+
     /// Interrupts the turn so the agent reads the waiting messages now.
     public func sendWaitingNow(_ id: UUID) {
         guard waiting[id]?.isEmpty == false else { return }
@@ -1365,6 +1428,7 @@ enum AntigravityTerminalError: LocalizedError {
     /// Takes a waiting message back, to edit or discard it. Nil when the agent already read it.
     public func withdraw(_ messageID: String, from id: UUID) async -> ChatQueuedMessage? {
         guard let message = waiting[id]?.first(where: { $0.id == messageID }) else { return nil }
+        if message.sent, drivers[id] is CodexChatDriver { return nil }
         if message.sent, let driver = drivers[id] ?? liveDrivers[id], driver.isQueued(messageID) {
             guard await driver.withdraw(messageID: messageID) else { return nil }
         }
@@ -1522,12 +1586,12 @@ enum AntigravityTerminalError: LocalizedError {
         queue.removeAll { $0.0 == id }
         cancelLocating(id)
         // As Esc does in Claude Code, stopping returns the waiting messages to the composer.
-        if let messages = waiting.removeValue(forKey: id), !messages.isEmpty {
-            var attachments: [String] = []
-            for path in messages.flatMap(\.attachments) where !attachments.contains(path) { attachments.append(path) }
-            let previous = recalled[id].map { [$0.text] } ?? []
-            recalled[id] = ChatQueuedMessage(text: (previous + messages.map(\.text)).filter { !$0.isEmpty }.joined(separator: "\n\n"),
-                                             attachments: (recalled[id]?.attachments ?? []) + attachments)
+        if let messages = waiting.removeValue(forKey: id) {
+            if drivers[id] is CodexChatDriver {
+                let pending = messages.filter(\.sent)
+                if !pending.isEmpty { waiting[id] = pending }
+                recallWaiting(messages.filter { !$0.sent }, for: id)
+            } else { recallWaiting(messages, for: id) }
         }
         if let driver = drivers[id] {
             stoppingRuns.insert(id)
@@ -1545,6 +1609,15 @@ enum AntigravityTerminalError: LocalizedError {
         approvals[id] = []
         save(id)
     }
+    private func recallWaiting(_ messages: [ChatQueuedMessage], for id: UUID) {
+        guard !messages.isEmpty else { return }
+        var attachments = recalled[id]?.attachments ?? []
+        for path in messages.flatMap(\.attachments) where !attachments.contains(path) { attachments.append(path) }
+        let previous = recalled[id].map { [$0.text] } ?? []
+        recalled[id] = ChatQueuedMessage(text: (previous + messages.map(\.text)).filter { !$0.isEmpty }.joined(separator: "\n\n"),
+                                         attachments: attachments)
+    }
+
     public func respond(conversationID id: UUID, approvalID: String, allow: Bool) {
         respond(conversationID: id, approvalID: approvalID, choice: allow ? "allow" : "deny", message: nil)
     }
@@ -1811,7 +1884,7 @@ enum AntigravityTerminalError: LocalizedError {
             if !lightModeEnabled { base += ChatModelChoice.claudeExact }
             catalog = base
         case .opencode: catalog = [ChatModelChoice(id: "", efforts: [])]
-        case .stellar: catalog = Self.visibleStellarModels(localModels, lightMode: lightModeEnabled).map { ChatModelChoice(id: $0.id, title: $0.title, efforts: []) }
+        case .stellar: catalog = Self.visibleStellarModels(localModels, lightMode: lightModeEnabled).map { ChatModelChoice(id: $0.id, title: $0.title, efforts: $0.efforts) }
         case .antigravity:
             let title = antigravityDefaultTitle.map { "Predeterminado · \($0)" } ?? "Predeterminado"
             catalog = [ChatModelChoice(id: "", title: title, efforts: ChatModelChoice.antigravityEfforts)] + antigravityModels
@@ -1830,6 +1903,7 @@ enum AntigravityTerminalError: LocalizedError {
         }
     }
     public func supportedEfforts(provider: ChatProvider, model: String) -> [String] {
+        if provider == .stellar { return lightModeEnabled ? [] : localModels.first { $0.id == model }?.efforts ?? [] }
         let catalog = provider == .codex ? codexModels : provider == .claude ? ChatModelChoice.claudeCatalog + ChatModelChoice.claudeExact : provider == .antigravity ? antigravityModels : provider == .qoder ? qoderModels : []
         return catalog.first { $0.id == model }?.efforts ?? ChatModelChoice.fallbackEfforts(provider: provider, model: model)
     }
@@ -2169,7 +2243,12 @@ enum AntigravityTerminalError: LocalizedError {
             if let window { value.window = window }
             if value != conversations[index].contextUsage { conversations[index].contextUsage = value }
         case .commands(let list):
-            if !list.isEmpty { commands[Self.commandKey(conversations[index].provider, conversations[index].projectPath)] = list }
+            if !list.isEmpty {
+                commands[Self.commandKey(conversations[index].provider, conversations[index].projectPath)] = list
+                if conversations[index].provider == .antigravity, let data = try? JSONEncoder().encode(list) {
+                    preferences?.set(data, forKey: antigravityCommandsCacheKey)
+                }
+            }
         case .suggestion(let text): suggestions[id] = text
         case .session(let sessionID): conversations[index].sessionID = sessionID; save(id)
         case let .tool(messageID, title, detail, status):
@@ -2226,16 +2305,16 @@ enum AntigravityTerminalError: LocalizedError {
             loaded.remove(id)
         }
     }
-}
-
-// MARK: Jack's ! commands
-private extension ChatStore {
     func jackNotice(_ text: String, to id: UUID) {
         guard let i = conversations.firstIndex(where: { $0.id == id }) else { return }
         conversations[i].messages.append(ChatMessage(role: "jack", text: text))
         conversations[i].updatedAt = Date()
         save(id)
     }
+}
+
+// MARK: Jack's ! commands
+private extension ChatStore {
     func preparedJackPrompt(_ prompt: String, conversation: ChatConversation) -> String {
         // Native slash commands must reach the driver's parser unchanged.
         guard !prompt.hasPrefix("/") else { return prompt }
@@ -2340,6 +2419,8 @@ private extension ChatStore {
             send("Prepara un resumen de traspaso para continuar con otro agente: objetivo, decisiones, archivos relevantes, estado y pendientes. Incluye instrucciones fijadas. No uses herramientas ni modifiques archivos.", to: id); return
         case "comandos":
             manageJackTemplates(a, id: id); return
+        case "flujo":
+            pipelineCommand(a, in: id); return
         case "mod":
             guard !lightModeEnabled else { errorMessage = "!mod solo está disponible en el modo Normal."; return }
             let conversation = conversations[i]
@@ -2473,7 +2554,7 @@ private extension ChatStore {
         if parts.isEmpty {
             let mods = lightModeEnabled ? [] : customization.commands.map { "!\($0.name) — \($0.title)" }
             let modNames = Set(mods.isEmpty ? [] : customization.commands.map { $0.name.lowercased() })
-            let rows = JackCommandCatalog.builtins.filter { !lightModeEnabled || $0.name != "mod" }.map { "!\($0.name) \($0.argumentHint) — \($0.description)" }
+            let rows = JackCommandCatalog.builtins.filter { !lightModeEnabled || !["mod", "flujo"].contains($0.name) }.map { "!\($0.name) \($0.argumentHint) — \($0.description)" }
                 + mods
                 + jackTemplates.filter { !modNames.contains($0.name.lowercased()) }.map { "!\($0.name) — \($0.prompt)" }
             jackNotice(rows.joined(separator: "\n") + "\n\nPlantillas: !comandos crear nombre texto ({{args}} inserta argumentos); !comandos eliminar nombre.", to: id); return
@@ -2499,7 +2580,7 @@ public extension ChatStore {
         let modNames = Set(mods.map { $0.name.lowercased() })
         let templates = jackTemplates.filter { !modNames.contains($0.name.lowercased()) }
             .map { ChatCommand(name: $0.name, description: $0.prompt, argumentHint: "argumentos opcionales") }
-        return JackCommandCatalog.builtins.filter { !lightModeEnabled || $0.name != "mod" } + mods + templates
+        return JackCommandCatalog.builtins.filter { !lightModeEnabled || !["mod", "flujo"].contains($0.name) } + mods + templates
     }
 }
 private extension String {

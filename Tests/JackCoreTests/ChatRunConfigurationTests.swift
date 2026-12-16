@@ -12,11 +12,15 @@ final class ChatRunConfigurationTests: XCTestCase {
         conversation.mode = "auto"
         let auto = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Implement")
         XCTAssertEqual(auto["approvalPolicy"] as? String, "never")
-        XCTAssertEqual((auto["sandboxPolicy"] as? [String: Any])?["type"] as? String, "dangerFullAccess")
+        XCTAssertEqual((auto["sandboxPolicy"] as? [String: Any])?["type"] as? String, "workspaceWrite")
         conversation.mode = "default"
         let normal = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Continue")
-        XCTAssertEqual(normal["approvalPolicy"] as? String, "never")
-        XCTAssertEqual((normal["sandboxPolicy"] as? [String: Any])?["type"] as? String, "dangerFullAccess")
+        XCTAssertEqual(normal["approvalPolicy"] as? String, "on-request")
+        XCTAssertEqual((normal["sandboxPolicy"] as? [String: Any])?["type"] as? String, "workspaceWrite")
+        conversation.mode = ChatRunMode.codexUnrestricted.id
+        let unrestricted = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Continue")
+        XCTAssertEqual(unrestricted["approvalPolicy"] as? String, "never")
+        XCTAssertEqual((unrestricted["sandboxPolicy"] as? [String: Any])?["type"] as? String, "dangerFullAccess")
         let light = ChatRunConfiguration.codexTurn(conversation, threadID: "thread", prompt: "Continue", lightMode: true)
         XCTAssertEqual(light["approvalPolicy"] as? String, "on-request")
         XCTAssertEqual((light["sandboxPolicy"] as? [String: Any])?["type"] as? String, "workspaceWrite")

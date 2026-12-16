@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 // El cliente de Ollama (y de servidores compatibles con OpenAI) de Stellar Code y de los personajes de la oficina. No
 // depende de nada de la Mac: el iPhone lo usa igual, con `StellarTransport.remote` para que sus peticiones las haga la Mac.
@@ -23,12 +24,36 @@ public struct StellarServer: Identifiable, Codable, Equatable, Hashable {
     public static let contextLengthKey = "stellar.contextLength"
     public static let defaultContextLength = 16_384
 
+    /// The one remote, paid API (OpenAI-compatible, HTTPS only). Normal mode only: its model is marked as cloud.
+    public static let apiID = "api"
+    public static let apiURLKey = "stellar.apiURL"
+    public static let apiModelKey = "stellar.apiModel"
+    public static let apiContextKey = "stellar.apiContextLength"
+    public static let defaultAPIContextLength = 4_000_000
+    public var isRemoteAPI: Bool { id == Self.apiID }
+    public var isSubQ: Bool { isRemoteAPI && URL(string: baseURL)?.host == "api.subq.ai" }
+    /// The conversation's reasoning level, set per request on APIs that take it.
+    var reasoningEffort: String? = nil
+    static let subQEfforts = ["low", "high", "max"]
+
+    /// `https://host` or `https://host/v1`; request paths already carry `/v1`.
+    static func apiBaseURL(_ raw: String) -> String? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while text.hasSuffix("/") { text.removeLast() }
+        if text.hasSuffix("/v1") { text.removeLast(3) }
+        guard let url = URL(string: text), url.scheme == "https", url.host?.isEmpty == false else { return nil }
+        return text
+    }
+
     /// The built-in servers plus the one configured in Settings, all checked to be local.
     public static var all: [StellarServer] {
         var servers = builtIn
         if let raw = UserDefaults.standard.string(forKey: customServerURLKey)?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty,
            let url = URL(string: raw.hasSuffix("/") ? String(raw.dropLast()) : raw), isLocal(url) {
             servers.append(.init(id: "local", title: url.host ?? "Servidor local", baseURL: url.absoluteString, api: .openai))
+        }
+        if let base = apiBaseURL(UserDefaults.standard.string(forKey: apiURLKey) ?? "") {
+            servers.append(.init(id: apiID, title: "API", baseURL: base, api: .openai))
         }
         return servers
     }
@@ -55,6 +80,7 @@ public struct StellarModel: Identifiable, Equatable {
     public init(id: String, name: String, server: StellarServer, tools: Bool, contextLength: Int? = nil, isCloud: Bool = false) {
         self.id = id; self.name = name; self.server = server; self.tools = tools; self.contextLength = contextLength; self.isCloud = isCloud
     }
+    public var efforts: [String] { server.isSubQ && name.hasPrefix("subq-savant") ? StellarServer.subQEfforts : [] }
     public var title: String { "\(name) · \(server.title)\(isCloud ? " · Nube" : "")" + (tools ? "" : " (sin herramientas)") }
 }
 
@@ -114,11 +140,39 @@ public enum StellarModels {
             }
             return result
         case .openai:
+            if server.isRemoteAPI {
+                guard includeCloud else { return [] }
+                let list = try? await StellarHTTP.json(server, path: "/v1/models", timeout: 10)
+                return remoteModels(from: list ?? [:], server: server)
+            }
             let list = try await StellarHTTP.json(server, path: "/v1/models", timeout: 3)
             return (list["data"] as? [[String: Any]] ?? []).compactMap { $0["id"] as? String }
                 .filter { !$0.lowercased().contains("embed") }
                 .map { StellarModel(id: "\(server.id)/\($0)", name: $0, server: server, tools: true, contextLength: nil) }
         }
+    }
+
+    /// What the remote API lists, plus the model typed in Settings (for APIs without a list).
+    static func remoteModels(from list: [String: Any], server: StellarServer, defaults: UserDefaults = .standard) -> [StellarModel] {
+        let fallback = defaults.object(forKey: StellarServer.apiContextKey) as? Int ?? StellarServer.defaultAPIContextLength
+        var contexts: [String: Int] = [:]
+        for entry in list["data"] as? [[String: Any]] ?? [] {
+            guard let name = entry["id"] as? String, !name.isEmpty, !name.lowercased().contains("embed") else { continue }
+            if server.isSubQ, name.hasPrefix("subq-snap") { continue } // Snap only serves SubQ's Decisions endpoint, not chat.
+            contexts[name] = entry["context_length"] as? Int ?? entry["context_window"] as? Int ?? fallback
+        }
+        let manual = (defaults.string(forKey: StellarServer.apiModelKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !manual.isEmpty, contexts[manual] == nil { contexts[manual] = fallback }
+        return contexts.keys.sorted().map {
+            StellarModel(id: "\(server.id)/\($0)", name: $0, server: server, tools: true, contextLength: contexts[$0], isCloud: true)
+        }
+    }
+
+    /// For Settings: unlike discovery, it reports why the list could not be read.
+    public static func listRemoteAPIModels() async throws -> [String] {
+        guard let server = StellarServer.all.first(where: \.isRemoteAPI) else { throw StellarError.message("Escribe una URL base que empiece por https://.") }
+        let list = try await StellarHTTP.json(server, path: "/v1/models", timeout: 10)
+        return remoteModels(from: list, server: server).map(\.name)
     }
 
     static func isCloud(name: String, metadata: [String: Any]) -> Bool {
@@ -237,12 +291,36 @@ public enum StellarTransport {
     }
 }
 
+/// The remote API's key, in the keychain (never in preferences).
+public enum StellarAPIKeychain {
+    private static var query: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "dev.jack.stellar-api", kSecAttrAccount as String: "key"]
+    }
+    public static func key() -> String? {
+        var request = query
+        request[kSecReturnData as String] = true
+        var result: AnyObject?
+        guard SecItemCopyMatching(request as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    /// An empty key removes it.
+    public static func setKey(_ key: String) {
+        SecItemDelete(query as CFDictionary)
+        let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var item = query
+        item[kSecValueData as String] = Data(trimmed.utf8)
+        SecItemAdd(item as CFDictionary, nil)
+    }
+}
+
 enum StellarHTTP {
     static func request(_ server: StellarServer, path: String, body: [String: Any]? = nil, timeout: TimeInterval) throws -> URLRequest {
-        guard let url = URL(string: server.baseURL + path), StellarServer.isLocal(url) else {
+        guard let url = URL(string: server.baseURL + path), server.isRemoteAPI ? url.scheme == "https" : StellarServer.isLocal(url) else {
             throw StellarError.message("Stellar Code solo se conecta a servidores locales.")
         }
         var request = URLRequest(url: url, timeoutInterval: timeout)
+        if server.isRemoteAPI, let key = StellarAPIKeychain.key() { request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization") }
         if let body {
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -265,6 +343,9 @@ enum StellarHTTP {
 
     static func safeModelError(status: Int, detail rawDetail: String, serverTitle: String = "Ollama") -> StellarError {
         let detail = rawDetail.lowercased()
+        if serverTitle == "API" {
+            return .message([401, 403].contains(status) ? "La API rechazó la clave (HTTP \(status))." : "La API respondió un error HTTP \(status). Revisa la URL base y el modelo.")
+        }
         guard serverTitle == "Ollama" else { return .message("\(serverTitle) respondió un error HTTP \(status). Comprueba que el servidor local esté disponible y que el modelo sea válido.") }
         if detail.contains("cloud") && (detail.contains("disabled") || detail.contains("not enabled") || detail.contains("unavailable"))
             || detail.contains("remote models are disabled") {
@@ -337,6 +418,11 @@ enum StellarClient {
             path = "/v1/chat/completions"
             var value: [String: Any] = ["model": model, "stream": true, "messages": messages.map(openAIMessage), "stream_options": ["include_usage": true]]
             if let tools { value["tools"] = tools }
+            // SubQ stores requests unless told otherwise. Its temperature is fixed, so none is sent.
+            if server.isSubQ {
+                value["store"] = false
+                if let effort = server.reasoningEffort, StellarServer.subQEfforts.contains(effort) { value["reasoning_effort"] = effort }
+            }
             body = value
         }
         return (path, body)
@@ -390,7 +476,7 @@ enum StellarClient {
                                 continuation.yield(.usage(prompt: usage["prompt_tokens"] as? Int ?? 0, output: usage["completion_tokens"] as? Int ?? 0))
                             }
                             guard let delta = (object["choices"] as? [[String: Any]])?.first?["delta"] as? [String: Any] else { continue }
-                            if let reasoning = (delta["reasoning_content"] ?? delta["reasoning"]) as? String, !reasoning.isEmpty { continuation.yield(.reasoning(reasoning)) }
+                            if let reasoning = (delta["reasoning_content"] ?? delta["reasoning"]) as? String, !reasoning.isEmpty, !(server.isRemoteAPI && reasoning.hasPrefix("rt1.")) { continuation.yield(.reasoning(reasoning)) } // rt1. = SubQ's encrypted blob
                             if let content = delta["content"] as? String, !content.isEmpty { continuation.yield(.text(content)) }
                             for call in delta["tool_calls"] as? [[String: Any]] ?? [] {
                                 let index = call["index"] as? Int ?? 0

@@ -5,7 +5,7 @@ import SwiftUI
 import WebKit
 
 enum WorkspaceTool: String, CaseIterable, Identifiable {
-    case terminal, browser, simulator, git, flow, artifacts
+    case terminal, browser, simulator, git, flow, artifacts, code
     var id: String { rawValue }
     var title: String {
         switch self {
@@ -15,6 +15,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         case .git: "Git"
         case .flow: "Diagrama de flujo"
         case .artifacts: "Artefactos"
+        case .code: "Código"
         }
     }
     var symbol: String {
@@ -25,6 +26,7 @@ enum WorkspaceTool: String, CaseIterable, Identifiable {
         case .git: "arrow.triangle.branch"
         case .flow: "flowchart"
         case .artifacts: "square.stack.3d.up"
+        case .code: "curlybraces"
         }
     }
 }
@@ -67,6 +69,12 @@ struct WorkspaceTab: Identifiable, Equatable {
         chatSession?.stop()
         chatSession = nil
     }
+    /// The file each agent's code tab was asked to show.
+    @Published private(set) var codeRequests: [UUID: String] = [:]
+    func showCode(_ path: String, for conversation: UUID) {
+        codeRequests[conversation] = path
+        reveal(.code, for: conversation)
+    }
     private var explorers: [String: FileTreeModel] = [:]
     private var gits: [String: GitSession] = [:]
     /// Shared by every agent: there is one set of simulators on the Mac.
@@ -105,7 +113,7 @@ struct WorkspaceTab: Identifiable, Equatable {
     func open(_ kind: WorkspaceTool, for conversation: UUID, title: String? = nil) -> WorkspaceTab {
         let list = tabs(for: conversation)
         // One simulator, Git or flow tab per agent is enough: they show the same device, project and plan.
-        if kind == .simulator || kind == .git || kind == .flow || kind == .artifacts, let existing = list.first(where: { $0.kind == kind }) {
+        if kind == .simulator || kind == .git || kind == .flow || kind == .artifacts || kind == .code, let existing = list.first(where: { $0.kind == kind }) {
             selection[conversation] = existing.id
             return existing
         }
@@ -269,6 +277,7 @@ struct WorkspacePane: View, Equatable {
                 .scrollIndicators(.never)
                 .fixedSize(horizontal: tabs.count < 4, vertical: false)
                 Menu {
+                    Button("Código", systemImage: "curlybraces") { sessions.open(.code, for: conversationID) }
                     Button("Nuevo terminal", systemImage: "apple.terminal") { sessions.open(.terminal, for: conversationID) }
                     Button("Nuevo navegador", systemImage: "globe") { sessions.open(.browser, for: conversationID) }
                     Button("Simulador de iOS", systemImage: "iphone") { sessions.open(.simulator, for: conversationID) }
@@ -294,6 +303,9 @@ struct WorkspacePane: View, Equatable {
             Group {
                 if let selected {
                     switch selected.kind {
+                    case .code:
+                        if remote == nil { CodePanel(projectPath: projectPath, requested: sessions.codeRequests[conversationID]) }
+                        else { Text("El visor de código necesita un proyecto local.").foregroundStyle(JackPalette.muted) }
                     case .terminal:
                         TerminalPanel(session: sessions.terminal(selected.id, conversation: conversationID, directory: projectPath, remote: remote))
                     case .browser:
@@ -355,6 +367,7 @@ private struct WorkspaceTabTitle: View {
             case .git: Text("Git")
             case .flow: Text("Diagrama de flujo")
             case .artifacts: Text("Artefactos")
+            case .code: Text("Código")
             }
         }
     }

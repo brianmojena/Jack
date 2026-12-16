@@ -1,0 +1,53 @@
+Jack — Proprietary Source-Available License
+
+Copyright (c) 2026 Brian Mojena and Rubén Hernández. All rights reserved.
+
+This repository, including its source code, documentation, designs, icons,
+logos, sounds, 3D scenes, training data and any builds made from it (together,
+"the Software"), is owned by the copyright holders named above. The source is
+published for viewing only. It is NOT open source.
+
+1. What you may do
+   a. View and read the source code on GitHub, and fork it on GitHub only to
+      the extent GitHub's Terms of Service require.
+   b. Install and use official builds of Jack published by the copyright
+      holders, free of charge, for your own personal or internal work.
+   c. Open issues and propose changes (pull requests). By submitting a
+      contribution you grant the copyright holders a perpetual, worldwide,
+      irrevocable, royalty-free license to use, modify, sublicense and
+      distribute it as part of the Software, and you confirm you have the
+      right to grant it.
+
+2. What you may NOT do without prior written permission
+   a. Copy, modify, adapt, translate or create derivative works of the
+      Software or any substantial part of it.
+   b. Distribute, publish, sell, sublicense, rent or otherwise make the
+      Software, its builds or any part of it available to others, including
+      as a hosted service, in another product, or as packaged prompts,
+      skills, templates or scripts.
+   c. Use the Software or any part of it to build a competing product.
+   d. Remove or alter this license, copyright notices or attribution.
+   e. Use the names "Jack", "CodeOS" or "Stellar Code", or the Jack logos,
+      in a way that suggests endorsement or affiliation.
+   f. Use the source code, prompts or data to train or fine-tune machine
+      learning models.
+
+3. Third-party components
+   Parts of the Software are owned by others and are licensed under their
+   own terms (see THIRD_PARTY_NOTICES.md). This license does not apply to
+   them and does not restrict rights those licenses grant you.
+
+4. No warranty
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+   WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF
+   OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+5. Termination
+   Any use outside these terms ends your permission automatically. On
+   termination you must stop using the Software and delete your copies.
+
+For any other use, including commercial licensing, contact the copyright
+holders through https://github.com/brianmojena/Jack.

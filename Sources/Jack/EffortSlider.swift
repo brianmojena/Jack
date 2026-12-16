@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// Reasoning effort as a Control Center style slider: a pill that fills up to the chosen level.
+/// Reasoning effort as a Control Center style slider: a brain that fills the pill up to the chosen level,
+/// which turns into a field of lights at the top one.
 /// The pointer drags it freely and it settles on the nearest level, with a haptic tick on each one it crosses.
 struct EffortSlider: View {
     struct Stop: Equatable {
@@ -26,6 +27,8 @@ struct EffortSlider: View {
     @State private var dragX: CGFloat?
     @State private var pressed = false
     @FocusState private var focused: Bool
+    /// Counts arrivals at the top level, to flash once on each.
+    @State private var arrivals = 0
 
     init(stops: [Stop], selected: Int, disabled: Bool, onCommit: @escaping (Stop) -> Void) {
         self.stops = stops; self.selected = selected; self.disabled = disabled; self.onCommit = onCommit
@@ -39,6 +42,11 @@ struct EffortSlider: View {
     /// Level nearest the fill edge, so the name and description follow it live while dragging.
     private var current: Int { nearest(fillX) }
     private var currentStop: Stop? { stops.indices.contains(current) ? stops[current] : nil }
+    private var atTop: Bool { stops.count > 2 && current == last }
+    /// Centre of the brain when the fill ends at `x`.
+    private func brain(_ x: CGFloat) -> CGFloat { x - 20 }
+    private var recommended: Int? { stops.firstIndex { $0.id == "high" } }
+    private var still: Bool { reduceMotion || ProcessInfo.processInfo.isLowPowerModeEnabled }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -46,8 +54,8 @@ struct EffortSlider: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Razonamiento").font(.headline)
                     Spacer()
-                    Text(currentStop?.title ?? "").font(.headline).foregroundStyle(JackPalette.accent)
-                        .contentTransition(.interpolate)
+                    Text(currentStop?.title ?? "").font(.headline).foregroundStyle(atTop ? AnyShapeStyle(LinearGradient(colors: [.purple, .blue], startPoint: .leading, endPoint: .trailing)) : AnyShapeStyle(JackPalette.accent))
+                        .id(current).transition(.blurReplace)
                 }
                 Text(Self.detail(for: currentStop?.id))
                     .font(.footnote).foregroundStyle(.secondary)
@@ -55,17 +63,26 @@ struct EffortSlider: View {
                     .id(current).transition(.opacity)
             }
             .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: current)
-            slider
-            HStack {
-                Text("Rápido")
-                Spacer()
-                Text("Profundo")
+            VStack(spacing: 5) {
+                HStack {
+                    Text("Rápido")
+                    Spacer()
+                    Text("Profundo")
+                }
+                slider
+                if let recommended {
+                    Text("Recomendado").fixedSize()
+                        .frame(width: 80)
+                        .position(x: min(max(brain(position(recommended)), 40), width - 40), y: 6)
+                        .frame(width: width, height: 12)
+                }
             }
             .font(.caption2).foregroundStyle(.tertiary)
         }
         .frame(width: width)
         .opacity(disabled ? 0.5 : 1)
         .onChange(of: selected) { _, new in if dragX == nil { level = min(max(new, 0), last) } }
+        .onChange(of: atTop) { _, top in if top, !still { arrivals += 1 } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Esfuerzo de razonamiento")
         .accessibilityValue(currentStop?.title ?? "")
@@ -79,31 +96,51 @@ struct EffortSlider: View {
     private var slider: some View {
         ZStack(alignment: .leading) {
             Rectangle().fill(Color.primary.opacity(0.09))
-            Rectangle().fill(JackPalette.accent).frame(width: fillX)
-                // A soft light from above gives the fill depth without a second colour.
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(LinearGradient(colors: [.white.opacity(0.2), .clear], startPoint: .top, endPoint: .center)).frame(width: fillX)
+            ZStack {
+                // Deepens as it grows, with a soft light from above.
+                LinearGradient(colors: [JackPalette.accent.opacity(0.28), JackPalette.accent.opacity(0.9)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [.white.opacity(0.16), .clear], startPoint: .top, endPoint: .center)
+                if atTop {
+                    EffortGalaxy(still: still).transition(.opacity)
                 }
-            ForEach(stops.indices.dropFirst().dropLast(), id: \.self) { index in
-                let covered = position(index) <= fillX
-                // Dots near the handle step aside instead of sitting under it.
-                Circle().fill(covered ? Color.white.opacity(0.6) : Color.primary.opacity(0.28))
-                    .frame(width: 3, height: 3)
-                    .opacity(abs(position(index) - fillX) < 9 ? 0 : 1)
-                    .offset(x: position(index) - 1.5)
             }
-            Image(systemName: "brain")
-                .font(.system(size: 15, weight: .medium)).foregroundStyle(.white)
+            .frame(width: fillX)
+            .clipShape(Capsule())
+            ForEach(Array(stops.indices), id: \.self) { index in
+                let x = brain(position(index))
+                let covered = x <= fillX
+                // The recommended level is a short bar; the rest are dots. Both step aside under the brain.
+                Capsule().fill(covered ? Color.white.opacity(0.65) : Color.primary.opacity(0.28))
+                    .frame(width: 3, height: index == recommended ? 12 : 3)
+                    .opacity(atTop || abs(x - brain(fillX)) < 14 ? 0 : 1)
+                    .offset(x: x - 1.5)
+            }
+            Image(systemName: "brain.fill")
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
                 .symbolEffect(.bounce, value: reduceMotion ? 0 : current)
-                .frame(width: 24, height: height)
-                .padding(.leading, 8)
-            Capsule().fill(Color.white).frame(width: 4, height: pressed ? 24 : 18)
-                .shadow(color: .black.opacity(0.2), radius: 1.5, y: 0.5)
-                .offset(x: fillX - 10)
+                .frame(width: 28, height: height)
+                .scaleEffect(pressed ? 1.15 : 1)
+                .offset(x: brain(fillX) - 14)
         }
         .frame(width: width, height: height)
         .clipShape(Capsule())
         .overlay(Capsule().strokeBorder(focused ? JackPalette.accent.opacity(0.6) : Color.primary.opacity(0.08), lineWidth: focused ? 2 : 0.5))
+        // The flash on reaching the top level; it spills past the pill, so it sits outside the clip.
+        .overlay(alignment: .leading) {
+            Circle()
+                .fill(RadialGradient(colors: [.white, .white.opacity(0.35), .clear], center: .center, startRadius: 0, endRadius: 30))
+                .frame(width: 60, height: 60)
+                .keyframeAnimator(initialValue: 1.0, trigger: arrivals) { flash, progress in
+                    flash.scaleEffect(0.3 + progress * 1.4).opacity(1 - progress)
+                } keyframes: { _ in
+                    MoveKeyframe(0)
+                    CubicKeyframe(1, duration: 0.6)
+                }
+                .offset(x: brain(fillX) - 30)
+                .allowsHitTesting(false)
+        }
         .scaleEffect(pressed ? 1.02 : 1)
         .contentShape(Capsule())
         .pointerStyle(disabled ? .default : pressed ? .grabActive : .grabIdle)
@@ -163,6 +200,34 @@ struct EffortSlider: View {
         case "max": "Máximo razonamiento, lo más lento y costoso."
         default: "Nivel propio del modelo."
         }
+    }
+}
+
+/// Twinkling pixels, thicker towards the top end. Drawn only while the popover shows the top level.
+private struct EffortGalaxy: View {
+    let still: Bool
+    private static let tints: [Color] = [.purple, .pink, .cyan, .white, .indigo]
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 20, paused: still)) { timeline in
+            Canvas { context, size in
+                context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(Color(red: 0.09, green: 0.06, blue: 0.2)))
+                let time = still ? 0 : timeline.date.timeIntervalSinceReferenceDate
+                let cell: CGFloat = 5.7
+                for column in 0..<Int(size.width / cell) + 1 {
+                    let reach = Double(CGFloat(column) * cell / size.width)
+                    for row in 0..<Int(size.height / cell) + 1 {
+                        // A fixed pseudo-random number per cell: the field stays put and only its light changes.
+                        let seed = abs(sin(Double(column) * 12.9898 + Double(row) * 78.233) * 43758.5453).truncatingRemainder(dividingBy: 1)
+                        let glow = 0.5 + 0.5 * sin(time * (1.5 + seed * 3) + seed * 40)
+                        let alpha = (0.2 + 0.8 * glow) * (0.3 + 0.7 * reach * reach) * (seed > 0.25 ? 1 : 0.3)
+                        context.fill(Path(roundedRect: CGRect(x: CGFloat(column) * cell + 1, y: CGFloat(row) * cell + 0.5, width: 4.2, height: 4.2), cornerRadius: 1),
+                                     with: .color(Self.tints[Int(seed * 997) % Self.tints.count].opacity(alpha)))
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
