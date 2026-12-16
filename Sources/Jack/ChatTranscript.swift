@@ -10,6 +10,8 @@ struct ChatTranscript: View, Equatable {
     let monospaced: Bool
     let fontSize: CGFloat
     let ice: Bool
+    var claude = false
+    var tracking: CGFloat = 0
     let onPrompt: (String) -> Void
     @State private var visibleCount = 40
     /// The user scrolled up; the chat stops following until they return to the end.
@@ -39,12 +41,61 @@ struct ChatTranscript: View, Equatable {
         return parts.reversed().joined(separator: "\n\n")
     }
 
+    /// One row of the Claude look: a message, or a run of tool calls and reasoning folded into a summary line.
+    private struct ClaudeItem: Identifiable {
+        let id: String
+        let indices: [Int]
+        let isGroup: Bool
+    }
+
+    private static func claudeItems(_ messages: [ChatMessage], start: Int, active: Bool) -> [ClaudeItem] {
+        var items: [ClaudeItem] = []
+        var i = start
+        while i < messages.count {
+            if ["tool", "reasoning"].contains(messages[i].role) {
+                var run: [Int] = []
+                while i < messages.count, ["tool", "reasoning"].contains(messages[i].role) { run.append(i); i += 1 }
+                let hasContent = run.contains { messages[$0].role == "tool" || !messages[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                if hasContent || (active && i == messages.count) { items.append(ClaudeItem(id: messages[run[0]].id, indices: run, isGroup: true)) }
+            } else {
+                items.append(ClaudeItem(id: messages[i].id, indices: [i], isGroup: false))
+                i += 1
+            }
+        }
+        return items
+    }
+
+    @ViewBuilder private func claudeRows(_ conversation: ChatConversation, start: Int, lastID: String?) -> some View {
+        let messages = conversation.messages
+        let items = Self.claudeItems(messages, start: start, active: active)
+        ForEach(Array(items.enumerated()), id: \.element.id) { position, item in
+            let first = item.indices[0]
+            let previousRole = position == 0 ? "" : (items[position - 1].isGroup ? "tool" : messages[items[position - 1].indices[0]].role)
+            let role = item.isGroup ? "tool" : messages[first].role
+            let spacing: CGFloat = position == 0 ? 0 : ClaudeStyle.turnSpacing(previousRole, role)
+            Group {
+                if item.isGroup {
+                    ToolGroupRow(messages: item.indices.map { messages[$0] }, projectPath: conversation.projectPath,
+                                 isStreaming: active && item.indices.last == messages.count - 1, fontSize: fontSize, tracking: tracking)
+                        .padding(.top, spacing)
+                } else {
+                    ChatMessageRow(message: messages[first], provider: conversation.provider, projectPath: conversation.projectPath,
+                                   isStreaming: active && messages[first].id == lastID, topSpacing: spacing, monospaced: false,
+                                   fontSize: fontSize, bubbles: true, copyText: Self.replyText(messages, endingAt: first), claude: true, tracking: tracking)
+                        .equatable()
+                }
+            }
+            .modifier(JackEntrance(animated: opened.map { $0.id == conversation.id && first >= $0.count } ?? false))
+            .id(item.id)
+        }
+    }
+
     private static let bottomID = "jack-chat-bottom"
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         // Arrays and strings compare their storage first, so an untouched chat costs almost nothing.
         lhs.conversation.id == rhs.conversation.id && lhs.conversation.messages == rhs.conversation.messages
-            && lhs.active == rhs.active && lhs.monospaced == rhs.monospaced && lhs.fontSize == rhs.fontSize && lhs.ice == rhs.ice
+            && lhs.active == rhs.active && lhs.monospaced == rhs.monospaced && lhs.fontSize == rhs.fontSize && lhs.ice == rhs.ice && lhs.claude == rhs.claude && lhs.tracking == rhs.tracking
             && lhs.conversation.provider == rhs.conversation.provider && lhs.conversation.model == rhs.conversation.model
             && lhs.conversation.effort == rhs.conversation.effort && lhs.conversation.projectPath == rhs.conversation.projectPath
     }
@@ -75,6 +126,9 @@ struct ChatTranscript: View, Equatable {
                                 .padding(.bottom, 16)
                         }
                         let lastID = conversation.messages.last?.id
+                        if claude {
+                            claudeRows(conversation, start: start, lastID: lastID)
+                        } else {
                         ForEach(start..<conversation.messages.count, id: \.self) { index in
                             let message = conversation.messages[index]
                             let copyText = Self.replyText(conversation.messages, endingAt: index)
@@ -93,6 +147,7 @@ struct ChatTranscript: View, Equatable {
                             .modifier(JackEntrance(animated: opened.map { $0.id == conversation.id && index >= $0.count } ?? false))
                             .id(message.id)
                         }
+                        }
                     }
                     Color.clear.frame(height: 1).id(Self.bottomID)
                 }
@@ -100,7 +155,7 @@ struct ChatTranscript: View, Equatable {
                 .textSelection(.enabled)
                 .frame(maxWidth: width)
                 .frame(maxWidth: .infinity)
-                .padding(.horizontal, 22)
+                .padding(.horizontal, claude ? ClaudeStyle.horizontalPadding : 22)
                 .padding(.top, 18).padding(.bottom, 20)
             }
             .defaultScrollAnchor(.bottom)

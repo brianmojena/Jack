@@ -43,6 +43,9 @@ struct MainWindowView: View {
     @AppStorage("openTabs") private var openTabsValue = ""
     @AppStorage("transcriptMonospaced") private var monospaced = false
     @AppStorage(TranscriptFont.key) private var fontSize = TranscriptFont.defaultSize
+    @AppStorage(TranscriptFont.styleKey) private var transcriptStyle = ""
+    @AppStorage(ClaudeStyle.sizeKey) private var claudeSize = ClaudeStyle.defaultSize
+    @AppStorage(ClaudeStyle.trackingKey) private var claudeTracking = ClaudeStyle.defaultTracking
     @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.basic
     @State private var newChatID = UUID()
     /// Jack Bot mode replaces the chat area until another mode or an agent is chosen.
@@ -935,7 +938,10 @@ struct MainWindowView: View {
     }
 
     private func messageHistory(_ conversation: ChatConversation) -> some View {
-        ChatTranscript(conversation: conversation, active: isActive(conversation), monospaced: monospaced, fontSize: fontSize, ice: ice,
+        let claude = transcriptStyle == ClaudeStyle.value
+        return ChatTranscript(conversation: conversation, active: isActive(conversation), monospaced: monospaced,
+                       fontSize: claude ? claudeSize : fontSize, ice: ice, claude: claude,
+                       tracking: claude ? claudeTracking : 0,
                        onPrompt: { send($0, in: conversation) })
             .equatable()
     }

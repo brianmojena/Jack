@@ -42,6 +42,7 @@
 		185690F8D6DC3A3439597B70 /* JackCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A669F4C23030DFB614FB88C4 /* JackCore.framework */; };
 		185FB599149061B5FA201413 /* OfficeChatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 625337F3710DDE976268E888 /* OfficeChatter.swift */; };
 		195C28E4166A6B6A6FBD8ED4 /* OfficeChatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 625337F3710DDE976268E888 /* OfficeChatter.swift */; };
+		19C75D48F4037387B7121B34 /* ChatClaudeStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15A924E506624370B418A7F /* ChatClaudeStyle.swift */; };
 		19ED7F972A6D293D5D25B594 /* CodeOSIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAE25B4965A944604A09D714 /* CodeOSIcons.swift */; };
 		19F535BFB4481EB3F8D01D87 /* StatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A093DD8DC6081C7E5DB0FA3D /* StatusBar.swift */; };
 		1BF9A3E36EE8C3A22FAED9ED /* Poker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B96659DFE2D6C91137CF16 /* Poker.swift */; };
@@ -689,6 +690,7 @@
 		DEBC2E67A46EE9A98DE4F810 /* JackMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = JackMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DEC0A821FBD866D8C0AB0333 /* EffortSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffortSlider.swift; sourceTree = "<group>"; };
 		E0B96659DFE2D6C91137CF16 /* Poker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Poker.swift; sourceTree = "<group>"; };
+		E15A924E506624370B418A7F /* ChatClaudeStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatClaudeStyle.swift; sourceTree = "<group>"; };
 		E1DA779938E07CE10645928A /* ChatCommandViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCommandViews.swift; sourceTree = "<group>"; };
 		E229CF3EA3E5C8331E30BF2D /* ChatProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatProcess.swift; sourceTree = "<group>"; };
 		E2E1B2F8CCC4DBA9277E4269 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -1067,6 +1069,7 @@
 				A72B6A361E6A5F241AE366A9 /* BotModeView.swift */,
 				7B9FB35C647D86FB0641E5DF /* BotTable.swift */,
 				5019EA3818C709E8D20043A4 /* BrowserPicker.swift */,
+				E15A924E506624370B418A7F /* ChatClaudeStyle.swift */,
 				E1DA779938E07CE10645928A /* ChatCommandViews.swift */,
 				504E39FB7DA22A1B9933C4A5 /* ChatMessageRow.swift */,
 				C3D8A6CBC10C08DC5BE8F996 /* ChatModelPicker.swift */,
@@ -1516,6 +1519,7 @@
 				D943E8A182C0DC73F433DE78 /* BotModeView.swift in Sources */,
 				74C1314795ED7C8031F8A5D2 /* BotTable.swift in Sources */,
 				FDA0C86DE21F32B305B5F8F8 /* BrowserPicker.swift in Sources */,
+				19C75D48F4037387B7121B34 /* ChatClaudeStyle.swift in Sources */,
 				D9BC01980D4186E943774370 /* ChatCommandViews.swift in Sources */,
 				8D901B967A33198662F4A94B /* ChatMessageRow.swift in Sources */,
 				BF38477F58288B2D1279DF30 /* ChatModelPicker.swift in Sources */,

@@ -31,6 +31,9 @@ private struct GeneralSettings: View {
     @AppStorage("imageGenerationEnabled") private var imageGenerationEnabled = true
     @AppStorage("transcriptMonospaced") private var transcriptMonospaced = false
     @AppStorage(TranscriptFont.key) private var transcriptFontSize = TranscriptFont.defaultSize
+    @AppStorage(TranscriptFont.styleKey) private var transcriptStyle = ""
+    @AppStorage(ClaudeStyle.sizeKey) private var claudeSize = ClaudeStyle.defaultSize
+    @AppStorage(ClaudeStyle.trackingKey) private var claudeTracking = ClaudeStyle.defaultTracking
     @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.basic
     @AppStorage(SimulatorSession.lightModeKey) private var simulatorLightMode = true
     @AppStorage(SimulatorSession.idleMinutesKey) private var simulatorIdleMinutes = 10
@@ -95,8 +98,34 @@ private struct GeneralSettings: View {
                     ForEach(InterfaceStyle.allCases.filter { !store.lightModeEnabled || $0.availableInLight }) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Toggle("Conversación con letra monoespaciada", isOn: $transcriptMonospaced)
                 if !store.lightModeEnabled {
+                    Picker("Estilo de la conversación", selection: $transcriptStyle) {
+                        Text("Jack").tag("")
+                        Text("Claude").tag(ClaudeStyle.value)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Toggle("Conversación con letra monoespaciada", isOn: $transcriptMonospaced)
+                    .disabled(!store.lightModeEnabled && transcriptStyle == ClaudeStyle.value)
+                if !store.lightModeEnabled, transcriptStyle == ClaudeStyle.value {
+                    LabeledContent("Tamaño de la letra (estilo Claude)") {
+                        HStack {
+                            Stepper(value: $claudeSize, in: ClaudeStyle.sizeRange, step: 0.5) {
+                                Text(String(format: "%.1f pt", claudeSize)).monospacedDigit()
+                            }
+                            Button("Restablecer") { claudeSize = ClaudeStyle.defaultSize }
+                                .disabled(claudeSize == ClaudeStyle.defaultSize)
+                        }
+                    }
+                    LabeledContent("Separación entre letras") {
+                        HStack {
+                            Slider(value: $claudeTracking, in: ClaudeStyle.trackingRange, step: 0.05).frame(width: 140)
+                            Text(String(format: "%.2f pt", claudeTracking)).monospacedDigit()
+                            Button("Restablecer") { claudeTracking = ClaudeStyle.defaultTracking }
+                                .disabled(claudeTracking == ClaudeStyle.defaultTracking)
+                        }
+                    }
+                } else if !store.lightModeEnabled {
                     LabeledContent("Tamaño de la letra") {
                         HStack {
                             Stepper(value: $transcriptFontSize, in: TranscriptFont.range, step: 1) {

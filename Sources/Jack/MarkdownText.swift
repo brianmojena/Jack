@@ -8,9 +8,14 @@ struct MarkdownText: View {
     let text: String
     var fontSize: CGFloat = 13
     var design: Font.Design = .default
+    /// The Claude look: roomier lines and paragraphs, and inline code in a soft pill.
+    var claude = false
+    /// Extra space between letters (Claude look).
+    var tracking: CGFloat = 0
+    private var lineGap: CGFloat { claude ? ClaudeStyle.lineGap : 2.5 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: claude ? ClaudeStyle.paragraphGap : 9) {
             ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
                 view(for: block)
             }
@@ -22,7 +27,7 @@ struct MarkdownText: View {
     @ViewBuilder private func view(for block: MarkdownBlock) -> some View {
         switch block {
         case let .paragraph(text):
-            inline(text).font(.system(size: fontSize, design: design)).lineSpacing(2.5)
+            inline(text).font(.system(size: fontSize, design: design)).lineSpacing(lineGap)
         case let .heading(level, text):
             inline(text)
                 .font(.system(size: level == 1 ? fontSize + 4 : level == 2 ? fontSize + 2 : fontSize + 1, weight: .semibold, design: design))
@@ -37,7 +42,7 @@ struct MarkdownText: View {
                             .frame(minWidth: ordered ? 18 : 10, alignment: .trailing)
                         // Beside the bullet the text is offered a single line's height, so it was cut with
                         // "…" in narrow windows instead of wrapping: it takes the height it needs.
-                        inline(item.text).font(.system(size: fontSize, design: design)).lineSpacing(2.5)
+                        inline(item.text).font(.system(size: fontSize, design: design)).lineSpacing(lineGap)
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -60,8 +65,14 @@ struct MarkdownText: View {
 
     private func inline(_ text: String) -> Text {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        if let value = try? AttributedString(markdown: text, options: options) { return Text(value) }
-        return Text(text)
+        guard var value = try? AttributedString(markdown: text, options: options) else { return Text(text).tracking(tracking) }
+        if claude {
+            for run in value.runs where run.inlinePresentationIntent?.contains(.code) == true {
+                value[run.range].backgroundColor = Color.primary.opacity(0.1)
+                value[run.range].font = .system(size: fontSize - 1.5, design: .monospaced)
+            }
+        }
+        return Text(value).tracking(tracking)
     }
 }
 
