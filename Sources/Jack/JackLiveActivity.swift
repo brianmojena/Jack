@@ -1,3 +1,4 @@
+import Foundation
 import JackCore
 
 extension JackActivityAttributes.ContentState {
