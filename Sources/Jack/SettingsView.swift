@@ -319,6 +319,10 @@ private struct AgentExecutablesSettings: View {
                         .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
                 }
             }
+            if !store.lightModeEnabled {
+                LocalModelProfilesSection(store: store)
+                RemoteBuildHostSection()
+            }
             Section {
                 ProviderExecutableRow(provider: .codex, path: $codexPath, allowsScan: !store.lightModeEnabled, allowsUpdate: !store.lightModeEnabled)
                 ProviderExecutableRow(provider: .claude, path: $claudePath, allowsScan: !store.lightModeEnabled, allowsUpdate: !store.lightModeEnabled)
@@ -587,5 +591,124 @@ struct ChatConversationSettingsSheet: View {
             }
         }
         .padding(20).frame(width: 510).background(JackPalette.canvas)
+    }
+}
+
+
+/// Your own models for Claude Code: each one has a main URL, an optional alternate URL for the same server
+/// (LAN and Tailscale, for example) and one API key shared by both. Normal mode only.
+private struct LocalModelProfilesSection: View {
+    @ObservedObject var store: ChatStore
+    @State private var profiles = LocalModelProfile.load()
+    @State private var keys: [String: String] = [:]
+    @State private var status: [String: String] = [:]
+
+    var body: some View {
+        Section {
+            ForEach($profiles) { $profile in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        TextField("Nombre", text: $profile.name, prompt: Text("Mi modelo en el Mac Studio"))
+                        Button(role: .destructive) { remove(profile) } label: { Image(systemName: "trash") }
+                            .buttonStyle(.borderless)
+                    }
+                    TextField("Modelo", text: $profile.model, prompt: Text("Nombre exacto que usa el servidor"))
+                    ForEach(profile.addresses.indices, id: \.self) { index in
+                        HStack {
+                            TextField(index == 0 ? "Dirección" : "Dirección \(index + 1)", text: $profile.addresses[index],
+                                      prompt: Text(index == 0 ? "http://192.168.1.20:8000" : "https://mi-servidor.ejemplo.com"))
+                            if profile.addresses.count > 1 {
+                                Button { profile.addresses.remove(at: index) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                            }
+                        }
+                    }
+                    Button("Añadir otra dirección del mismo servidor") { profile.addresses.append("") }.buttonStyle(.link)
+                    SecureField("Clave de API (la misma para todas)", text: Binding(
+                        get: { keys[profile.id] ?? LocalModelKeychain.key(for: profile.id) ?? "" },
+                        set: { keys[profile.id] = $0; LocalModelKeychain.setKey($0, for: profile.id) }))
+                    HStack {
+                        Button("Probar") { test(profile) }
+                        if let text = status[profile.id] { Text(text).font(.system(size: 11)).textSelection(.enabled) }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Button("Añadir modelo local") { profiles.append(LocalModelProfile()) }
+        } header: {
+            HStack(spacing: 6) { Text("Claude Code · Modelos locales"); BetaBadge() }
+        } footer: {
+            Text("Aparecen en el selector de modelo de Claude Code junto a los de Anthropic; eliges uno por conversación. El servidor debe aceptar la API de Anthropic (oMLX la acepta). Un mismo servidor puede tener varias direcciones (red local, VPN, internet…): Jack prueba en orden hasta que una responde. La clave se guarda en el Llavero.")
+                .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
+        }
+        .onChange(of: profiles) { _, list in LocalModelProfile.save(list) }
+    }
+
+    private func remove(_ profile: LocalModelProfile) {
+        LocalModelKeychain.setKey("", for: profile.id)
+        profiles.removeAll { $0.id == profile.id }
+    }
+
+    private func test(_ profile: LocalModelProfile) {
+        status[profile.id] = "Probando…"
+        Task {
+            var results: [String] = []
+            for url in profile.urls { results.append((await LocalModelEndpoint.reachable(url) ? "✓ " : "✗ ") + url) }
+            status[profile.id] = results.isEmpty ? "Falta una URL válida." : results.joined(separator: "   ")
+        }
+    }
+}
+
+
+/// A Mac reached over SSH that only compiles Xcode projects. The agent gets its details and runs the commands itself. Normal mode only.
+private struct RemoteBuildHostSection: View {
+    @AppStorage(RemoteBuildHost.enabledKey) private var enabled = false
+    @AppStorage(RemoteBuildHost.destinationKey) private var destination = ""
+    @AppStorage(RemoteBuildHost.portKey) private var port = 0
+    @AppStorage(RemoteBuildHost.folderKey) private var folder = ""
+    @AppStorage(RemoteBuildHost.resultsKey) private var results = ""
+    @State private var status = ""
+    @State private var testing = false
+
+    var body: some View {
+        Section {
+            Toggle("Compilar proyectos Xcode en otro Mac", isOn: $enabled)
+            if enabled {
+                TextField("Destino SSH", text: $destination, prompt: Text("usuario@mac-ultra.local o un alias de ~/.ssh/config"))
+                TextField("Puerto SSH (0 = el predeterminado)", value: $port, format: .number)
+                TextField("Carpeta de compilaciones en ese Mac", text: $folder, prompt: Text(RemoteBuildHost.defaultFolder))
+                TextField("Carpeta local de resultados", text: $results, prompt: Text(RemoteBuildHost.defaultResults))
+                HStack {
+                    Button(testing ? "Probando…" : "Probar conexión") { test() }.disabled(testing || destination.trimmingCharacters(in: .whitespaces).isEmpty)
+                    if !status.isEmpty { Text(status).font(.system(size: 11)).textSelection(.enabled) }
+                }
+            }
+        } header: {
+            HStack(spacing: 6) { Text("Compilaciones por SSH"); BetaBadge() }
+        } footer: {
+            Text("Los agentes de Jack saben que ese Mac existe solo para compilar: ahí copian el proyecto, bajan las dependencias, compilan y traen de vuelta lo necesario. No compilan en este Mac ni desarrollan en el otro. La carpeta se conserva entre compilaciones, con sus dependencias y notas. Necesita acceso SSH con clave.")
+                .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
+        }
+    }
+
+    private func test() {
+        testing = true; status = ""
+        let target = destination.trimmingCharacters(in: .whitespacesAndNewlines)
+        let sshPort = port > 0 ? port : nil
+        Task {
+            let output = await Task.detached { () -> String in
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+                process.arguments = SSHTransport.baseOptions + (sshPort.map { ["-p", String($0)] } ?? []) + [target, "xcodebuild -version 2>&1 | head -2; df -h ~ | tail -1"]
+                let pipe = Pipe()
+                process.standardOutput = pipe; process.standardError = pipe
+                process.standardInput = FileHandle.nullDevice
+                do { try process.run() } catch { return error.localizedDescription }
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                return process.terminationStatus == 0 ? "✓ " + text.replacingOccurrences(of: "\n", with: " · ") : "✗ " + (text.isEmpty ? "No se pudo conectar." : text)
+            }.value
+            status = output; testing = false
+        }
     }
 }

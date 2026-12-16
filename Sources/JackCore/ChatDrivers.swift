@@ -941,11 +941,15 @@ private final class ClaudeChatDriver: ProcessChatDriver {
         }
         try Task.checkCancellation()
         guard runGeneration == generation else { throw CancellationError() }
-        let process = try session(for: conversation, delegation: delegation)
+        let local = try await localEndpoint(for: conversation)
+        try Task.checkCancellation()
+        guard runGeneration == generation else { throw CancellationError() }
+        let process = try session(for: conversation, delegation: delegation, local: local)
         _ = setMode(conversation.mode ?? "manual")
-        if !conversation.model.isEmpty, conversation.model != liveModel {
-            control(["subtype": "set_model", "model": conversation.model])
-            liveModel = conversation.model
+        let wantedModel = local?.model ?? conversation.model
+        if !wantedModel.isEmpty, wantedModel != liveModel {
+            control(["subtype": "set_model", "model": wantedModel])
+            liveModel = wantedModel
         }
         let buffered = unpromptedEvents ?? []
         unpromptedEvents = nil
@@ -1045,18 +1049,30 @@ private final class ClaudeChatDriver: ProcessChatDriver {
     // MARK: Process
 
     /// The running process when it was started with these settings, otherwise a new one that resumes the session.
-    private func session(for conversation: ChatConversation, delegation: ChatDelegation?) throws -> StructuredChild {
+    /// The server a local model points at, or nil for a Claude model. Normal mode only, never over SSH.
+    private func localEndpoint(for conversation: ChatConversation) async throws -> LocalModelEndpoint? {
+        guard let id = LocalModelProfile.profileID(from: conversation.model) else { return nil }
+        if energySaving { throw ChatDriverError.process("Los modelos locales de Claude Code solo están disponibles en el modo Normal.") }
+        if conversation.remote != nil { throw ChatDriverError.process("Los modelos locales no están disponibles en agentes remotos por SSH.") }
+        guard let profile = LocalModelProfile.load().first(where: { $0.id == id }) else { throw LocalModelEndpoint.ResolveError.missing }
+        return try await LocalModelEndpoint.resolve(profile)
+    }
+
+    private func session(for conversation: ChatConversation, delegation: ChatDelegation?, local: LocalModelEndpoint? = nil) throws -> StructuredChild {
         if conversation.remote != nil { return try remoteSession(for: conversation, delegation: delegation) }
         guard let executable = ExecutableResolver.resolve("claude", override: UserDefaults.standard.string(forKey: "providerExecutablePath.claude")) else { throw ChatDriverError.executableMissing("claude") }
         let delegationArgs = (delegation.map(ChatRunConfiguration.claudeDelegation) ?? [])
             + (ChatRunConfiguration.agentInstructions(delegating: delegation?.delegates == true, images: delegation?.images == true, notebooks: delegation?.notebooks == true, normalMode: delegation?.normalMode == true).map { ["--append-system-prompt", $0] } ?? [])
+        // A different server needs a new process: the environment cannot change while it runs.
         let signature = [executable] + ChatRunConfiguration.claudeLaunchSignature(conversation) + [energySaving ? "light" : "normal"] + delegationArgs
+            + (local.map { ["local", $0.baseURL, $0.model, $0.apiKey] } ?? [])
         // Restarting would end background subagents; new settings wait until they finish.
         if let child, signature == launch || decoder.backgroundTaskCount > 0 { return child }
         closeSession()
         // The SDK's permission channel, which also enables AskUserQuestion and plan approval.
-        let args = ChatRunConfiguration.claudeRemoteArgs(conversation: conversation, delegation: delegation, lightMode: energySaving)
+        let args = ChatRunConfiguration.claudeRemoteArgs(conversation: conversation, delegation: delegation, lightMode: energySaving, modelOverride: local?.model)
         var environment = ChatRunConfiguration.claudeSuggestionEnvironment(conversation, lightMode: energySaving)
+        if let local { environment.merge(local.environment) { _, new in new } }
         // wait_for_agents may hold a call open for up to 15 minutes.
         if delegation != nil { environment["MCP_TOOL_TIMEOUT"] = "960000" }
         environment.merge(ProgressFiles.environment(for: conversation.id)) { _, new in new }
@@ -2323,11 +2339,11 @@ enum ChatRunConfiguration {
     /// The `claude` argv itself, shared by local and remote launches.
     /// Remote launches skip the progress helper (it is not installed remotely)
     /// and local `--add-dir` folders (they do not exist on the other machine).
-    @MainActor static func claudeRemoteArgs(conversation: ChatConversation, delegation: ChatDelegation?, lightMode: Bool = false) -> [String] {
+    @MainActor static func claudeRemoteArgs(conversation: ChatConversation, delegation: ChatDelegation?, lightMode: Bool = false, modelOverride: String? = nil) -> [String] {
         var args = ["--print", "--verbose", "--output-format", "stream-json", "--input-format", "stream-json", "--include-partial-messages", "--permission-prompt-tool", "stdio",
                     // Echoes each message when the agent reads it, so a queued message moves into the chat at that moment.
                     "--replay-user-messages"] + (lightMode ? ["--prompt-suggestions"] : ["--prompt-suggestions", "false"])
-            + claudeSettings(conversation)
+            + claudeSettings(conversation, modelOverride: modelOverride)
             // Normal mode: subagents only through Jack's `create_agent`, never Claude's own Agent/Task.
             + (lightMode ? [] : ["--disallowedTools", "Agent,Task", "--thinking-display", "summarized"])
         if let saved = conversation.sessionID, !saved.isEmpty { args += ["--resume", saved] }
@@ -2340,16 +2356,16 @@ enum ChatRunConfiguration {
         let delegationInstructions = normalMode ? ChatDelegation.instructions + "\n\n" + ChatDelegation.normalDelegationInstructions : ChatDelegation.instructions
         let parts = [(includeProgress && ProgressFiles.isAvailable) ? ProgressFiles.helperInstructions : nil, delegating ? delegationInstructions : nil,
                      images ? ChatDelegation.imageInstructions : nil, notebooks ? NotebookWorkspace.agentInstructions : nil, normalMode ? ArtifactLibrary.agentInstructions : nil,
-                     normalMode ? IntegratedTools.instructions : nil].compactMap { $0 }
+                     normalMode ? IntegratedTools.instructions : nil, normalMode ? RemoteBuildHost.instructions() : nil].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
-    static func claudeSettings(_ conversation: ChatConversation) -> [String] {
+    static func claudeSettings(_ conversation: ChatConversation, modelOverride: String? = nil) -> [String] {
         let effort = ChatModelChoice.claudeEfforts(for: conversation.model).contains(conversation.effort) ? ["--effort", conversation.effort] : []
         // Remote agents cannot use local folders: only their remote working directory applies.
         // `--add-dir` is variadic, so each one is followed by another flag.
         let directories = conversation.remote == nil ? (conversation.additionalDirectories + conversation.attachmentDirectories).flatMap { ["--add-dir", $0] } : []
         // Makes bypassPermissions selectable while the session runs; it does not turn it on by itself.
-        return directories + ["--permission-mode", conversation.mode ?? "manual", "--allow-dangerously-skip-permissions", "--model", nonempty(conversation.model)] + effort
+        return directories + ["--permission-mode", conversation.mode ?? "manual", "--allow-dangerously-skip-permissions", "--model", nonempty(modelOverride ?? conversation.model)] + effort
     }
     /// Antigravity is one process per turn: these are its headless NDJSON flags. An empty model or effort is
     /// omitted so the CLI's own settings apply.

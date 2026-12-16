@@ -279,9 +279,11 @@
 		C8762B9DDBBC963738692C4A /* Office2DCharacters.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8C74002B7B4F6615FCCD94E /* Office2DCharacters.swift */; };
 		C8AA0588BD3D9CD8F2731976 /* BotOrchestrator.swift in Sources */ = {isa = PBXBuildFile; fileRef = B26D509AA21C0C3552669D13 /* BotOrchestrator.swift */; };
 		C8E125F7F612527BF348CD90 /* LiarGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = C205CCF61BD04225FF8D5BC2 /* LiarGame.swift */; };
+		C90BDEAEF6B66E33A93530B0 /* RemoteBuildHost.swift in Sources */ = {isa = PBXBuildFile; fileRef = 542DECD2A037636C02AD75CC /* RemoteBuildHost.swift */; };
 		C9B11725023A9D298A27281D /* NotebookSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = DD0F0EC32A5D428E50E5152F /* NotebookSession.swift */; };
 		CB9BA14C934E3631A6A3EE55 /* OfficeStage.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1251BF2E6E844341324EA9B2 /* OfficeStage.swift */; };
 		CD53DF1FBA379E997F73F118 /* LiarGame.swift in Sources */ = {isa = PBXBuildFile; fileRef = C205CCF61BD04225FF8D5BC2 /* LiarGame.swift */; };
+		CDD152C5728333A6693D67CB /* LocalModelProfiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE05376349B123655B4D5181 /* LocalModelProfiles.swift */; };
 		CE4A748AA81B0389D7907972 /* JackLog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A74557C47C15953992E8937 /* JackLog.swift */; };
 		CEAD7B435ED39A00C2787A75 /* JackCommands.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6B8F35219BDD3B6F10A58137 /* JackCommands.swift */; };
 		CEB8C62CBBA8B69E8CE97E70 /* OfficeOutings.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4AA7C809CECC6EBC1900B9D /* OfficeOutings.swift */; };
@@ -521,6 +523,7 @@
 		512AEFAD5D64FD5A9D96527D /* CardQueen.webp */ = {isa = PBXFileReference; path = CardQueen.webp; sourceTree = "<group>"; };
 		52312515048B37AD7AAEE21C /* JupyterKernel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JupyterKernel.swift; sourceTree = "<group>"; };
 		52C9BBA2EE2712C606D70503 /* OfficeBake_room_albedo.jpg */ = {isa = PBXFileReference; lastKnownFileType = image.jpeg; path = OfficeBake_room_albedo.jpg; sourceTree = "<group>"; };
+		542DECD2A037636C02AD75CC /* RemoteBuildHost.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RemoteBuildHost.swift; sourceTree = "<group>"; };
 		55789284D46B10B50C316C86 /* ChatStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatStore.swift; sourceTree = "<group>"; };
 		564ED3A58931D07FED64C208 /* OfficePlatform.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficePlatform.swift; sourceTree = "<group>"; };
 		56C4F86A9A39B8CF9807B05C /* ChatAttachments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatAttachments.swift; sourceTree = "<group>"; };
@@ -679,6 +682,7 @@
 		DD0F0EC32A5D428E50E5152F /* NotebookSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookSession.swift; sourceTree = "<group>"; };
 		DD2509598C4FC1C9E886108E /* SSHTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTransport.swift; sourceTree = "<group>"; };
 		DD6A4F8B278234F62C1CE9D6 /* OfficePersonaSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficePersonaSettings.swift; sourceTree = "<group>"; };
+		DE05376349B123655B4D5181 /* LocalModelProfiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalModelProfiles.swift; sourceTree = "<group>"; };
 		DE392CC548349392081A80A6 /* NotebookPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotebookPanel.swift; sourceTree = "<group>"; };
 		DE478C8255BAFA828A7913CE /* jack-progress */ = {isa = PBXFileReference; includeInIndex = 0; path = "jack-progress"; sourceTree = BUILT_PRODUCTS_DIR; };
 		DEBC2E67A46EE9A98DE4F810 /* JackMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = JackMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -825,6 +829,7 @@
 				52312515048B37AD7AAEE21C /* JupyterKernel.swift */,
 				C205CCF61BD04225FF8D5BC2 /* LiarGame.swift */,
 				F40A187CE25E794DFACFD965 /* LightTranscript.swift */,
+				DE05376349B123655B4D5181 /* LocalModelProfiles.swift */,
 				D3CBE3670514713152BCD7FD /* MacSystemStats.swift */,
 				4B2043D2FAB41EAAEF81CEBB /* MarkdownBlock.swift */,
 				9CC159ECABCA798A6D404BD8 /* Models.swift */,
@@ -852,6 +857,7 @@
 				5BD8FE80738952666BEDFBA7 /* ProgressTasks.swift */,
 				83D024EB758956F78F8FDB4B /* ProjectFinder.swift */,
 				6143A83A4EEEBF4CC0FE7C86 /* ProjectLocator.swift */,
+				542DECD2A037636C02AD75CC /* RemoteBuildHost.swift */,
 				4573F2B7D6F6A2417AFAF3A4 /* RemoteProjects.swift */,
 				F3CA9FD0CA60D6DFD0D58CB6 /* Schedules.swift */,
 				6085927C746749BAD3504F03 /* ServerScanner.swift */,
@@ -1684,6 +1690,7 @@
 				2A74F5CBFD0102E18EA266C5 /* JupyterKernel.swift in Sources */,
 				CD53DF1FBA379E997F73F118 /* LiarGame.swift in Sources */,
 				FF821D60F33C1127B7DDD634 /* LightTranscript.swift in Sources */,
+				CDD152C5728333A6693D67CB /* LocalModelProfiles.swift in Sources */,
 				AB97613717BE21BFD2543C4B /* MacSystemStats.swift in Sources */,
 				5E5C961DBFFE5529E2DFCF03 /* MarkdownBlock.swift in Sources */,
 				88169CA35E507941B634D8BC /* Models.swift in Sources */,
@@ -1711,6 +1718,7 @@
 				13E5587D2DFD397AFB57C9B5 /* ProgressTasks.swift in Sources */,
 				D0940594786ADCB9DF4AD81B /* ProjectFinder.swift in Sources */,
 				7C20E12504FE7813682A0B19 /* ProjectLocator.swift in Sources */,
+				C90BDEAEF6B66E33A93530B0 /* RemoteBuildHost.swift in Sources */,
 				C2BB16916614ED3DCC25F441 /* RemoteProjects.swift in Sources */,
 				B2A527A5463EF325C05D72A0 /* SSHKeySetup.swift in Sources */,
 				31A450B8426DD2E2BEF42A41 /* SSHTransport.swift in Sources */,
