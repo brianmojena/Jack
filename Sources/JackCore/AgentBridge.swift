@@ -449,7 +449,7 @@ public struct ChatDelegation: Equatable {
 
     private func generateImage(_ arguments: [String: Any], caller: ChatConversation, store: ChatStore) async -> (String, Bool) {
         guard permissions[caller.id]?.images == true, store.imageGenerationAvailable else {
-            return ("Image Playground is not available on this Mac: it needs Apple Intelligence turned on in System Settings.", true)
+            return ("Image generation is not available: Image Playground needs Apple Intelligence turned on in System Settings, or choose your own image server in Jack's Settings.", true)
         }
         guard let prompt = (arguments["prompt"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !prompt.isEmpty else {
             return ("prompt is required.", true)
@@ -467,6 +467,17 @@ public struct ChatDelegation: Equatable {
         let request = ChatImageRequest(conversationID: caller.id, prompt: prompt, style: style, width: size("width"), height: size("height"),
                                        destination: ChatImageRequest.destination(for: arguments["path"] as? String, prompt: prompt, project: caller.projectPath),
                                        referenceImage: reference)
+        // Your own image server: no window to wait for. The image appears in the chat when it is ready and the agent reads where it went.
+        if !store.lightModeEnabled, let profile = ImageServer.selected() {
+            let state: ChatImageRequest.State
+            do {
+                let made = try await ImageServer.generate(profile, prompt: prompt, width: size("width"), height: size("height"), references: reference.map { [$0] } ?? [], destination: request.destination)
+                state = .saved(path: made.path, width: made.width, height: made.height)
+            } catch {
+                state = .failed(error.localizedDescription)
+            }
+            return store.recordImage(request, state: state).resultText
+        }
         let id = store.requestImage(request)
         let deadline = Date().addingTimeInterval(900)
         while store.imageRequest(id)?.isPending == true {

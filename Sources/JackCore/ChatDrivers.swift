@@ -2221,7 +2221,7 @@ enum ChatRunConfiguration {
                 Delegate only when requested or when work splits into independent parts. Use Jack's create_agent, not Codex subagents. Give children self-contained, non-overlapping tasks and only the context they need. Keep the returned agent_id. Wait with wait_for_agents, then read get_agent_result. Only address your own children and distinguish queued messages from delivery. Tell the user when a child needs their approval.
                 """)
             }
-            if delegation.images { parts.append("Use generate_image for image requests. The user picks the generated image in Image Playground.") }
+            if delegation.images { parts.append(delegation.normalMode && ImageServer.selected() != nil ? "Use generate_image for image requests; the call returns when the image is ready and Jack shows it in the chat." : "Use generate_image for image requests. The user picks the generated image in Image Playground.") }
             if delegation.notebooks { parts.append("Use notebook tools for shared Jupyter work. Edit with notebook_edit_cell to preserve unsaved changes. The user handles kernel input in Jack. Keep remote tokens out of notebook cells and replies.") }
             parts.append("Use Jack's artifact tools for shared previews. Read the current version before updating and use expected_version to detect conflicts.")
         }

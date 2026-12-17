@@ -8,6 +8,8 @@ let chatActivityInset: CGFloat = 16
 /// Normal only: body size of the conversation text, set in Settings.
 enum TranscriptFont {
     static let key = "transcriptFontSize"
+    /// "claude" selects the Claude look of the conversation; empty is the usual one.
+    static let styleKey = "transcriptStyle"
     static let defaultSize: Double = 13
     static let range: ClosedRange<Double> = 11...20
 }
@@ -24,10 +26,14 @@ struct ChatMessageRow: View, Equatable {
     var bubbles = false
     /// The whole reply of the finished turn, offered under its last message; nil shows no button.
     var copyText: String?
+    /// The Claude look: system font, open spacing, softer bubble.
+    var claude = false
+    /// Extra space between letters (Claude look).
+    var tracking: CGFloat = 0
 
     private var inset: CGFloat { bubbles ? 0 : chatActivityInset }
-    private var design: Font.Design { monospaced ? .monospaced : .default }
-    private var textSize: CGFloat { monospaced ? fontSize - 0.5 : fontSize }
+    private var design: Font.Design { monospaced && !claude ? .monospaced : .default }
+    private var textSize: CGFloat { monospaced && !claude ? fontSize - 0.5 : fontSize }
 
     var body: some View {
         content.padding(.top, topSpacing)
@@ -63,8 +69,9 @@ struct ChatMessageRow: View, Equatable {
             VStack(alignment: .trailing, spacing: 6) {
                 if !message.text.isEmpty {
                     Text(message.text)
-                        .font(.system(size: textSize + 0.5, design: design))
-                        .lineSpacing(3)
+                        .font(.system(size: claude ? textSize : textSize + 0.5, design: design))
+                        .tracking(tracking)
+                        .lineSpacing(claude ? ClaudeStyle.lineGap : 3)
                         .multilineTextAlignment(.leading)
                         .textSelection(.enabled)
                 }
@@ -74,8 +81,8 @@ struct ChatMessageRow: View, Equatable {
                     }
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(JackPalette.panelStrong, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .padding(.horizontal, claude ? 18 : 14).padding(.vertical, claude ? 12 : 9)
+            .background(JackPalette.panelStrong, in: RoundedRectangle(cornerRadius: claude ? 18 : 16, style: .continuous))
             .frame(maxWidth: 720, alignment: .trailing)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -120,7 +127,7 @@ struct ChatMessageRow: View, Equatable {
                 if message.text.isEmpty, isStreaming {
                     ProgressView().controlSize(.small)
                 } else {
-                    MarkdownText(text: message.text, fontSize: textSize, design: design)
+                    MarkdownText(text: message.text, fontSize: textSize, design: design, claude: claude, tracking: tracking)
                 }
             }
             if let copyText, !isStreaming { CopyReplyButton(text: copyText) }

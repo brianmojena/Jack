@@ -42,6 +42,7 @@
 		185690F8D6DC3A3439597B70 /* JackCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A669F4C23030DFB614FB88C4 /* JackCore.framework */; };
 		185FB599149061B5FA201413 /* OfficeChatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 625337F3710DDE976268E888 /* OfficeChatter.swift */; };
 		195C28E4166A6B6A6FBD8ED4 /* OfficeChatter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 625337F3710DDE976268E888 /* OfficeChatter.swift */; };
+		19C75D48F4037387B7121B34 /* ChatClaudeStyle.swift in Sources */ = {isa = PBXBuildFile; fileRef = E15A924E506624370B418A7F /* ChatClaudeStyle.swift */; };
 		19ED7F972A6D293D5D25B594 /* CodeOSIcons.swift in Sources */ = {isa = PBXBuildFile; fileRef = AAE25B4965A944604A09D714 /* CodeOSIcons.swift */; };
 		19F535BFB4481EB3F8D01D87 /* StatusBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = A093DD8DC6081C7E5DB0FA3D /* StatusBar.swift */; };
 		1BF9A3E36EE8C3A22FAED9ED /* Poker.swift in Sources */ = {isa = PBXBuildFile; fileRef = E0B96659DFE2D6C91137CF16 /* Poker.swift */; };
@@ -263,6 +264,7 @@
 		BCED9B8EDC4521B19FEB1A4E /* JackActivityAttributes.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D993A9C6A4A507C81EBA623 /* JackActivityAttributes.swift */; };
 		BD4447C09BE49C1B2399D846 /* EffortSlider.swift in Sources */ = {isa = PBXBuildFile; fileRef = DEC0A821FBD866D8C0AB0333 /* EffortSlider.swift */; };
 		BD7E8EEF57DEA9A44EE5136A /* OfficeBrain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A2D55B9C6EA259E65841DBB /* OfficeBrain.swift */; };
+		BE9FACEECA8FF76328DCFD52 /* ImageServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF81FB580849AEF68C68DC48 /* ImageServer.swift */; };
 		BF0828C79F9347C25D63A7E2 /* Avatar_LAMINE.png in Resources */ = {isa = PBXBuildFile; fileRef = 2C4091408F121190C72E76A9 /* Avatar_LAMINE.png */; };
 		BF38477F58288B2D1279DF30 /* ChatModelPicker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3D8A6CBC10C08DC5BE8F996 /* ChatModelPicker.swift */; };
 		C08C8130E28AF041A3DE64BB /* Avatar_GIRL.png in Resources */ = {isa = PBXBuildFile; fileRef = 89E0B4DD49D100A6788F4431 /* Avatar_GIRL.png */; };
@@ -688,6 +690,7 @@
 		DEBC2E67A46EE9A98DE4F810 /* JackMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = JackMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DEC0A821FBD866D8C0AB0333 /* EffortSlider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EffortSlider.swift; sourceTree = "<group>"; };
 		E0B96659DFE2D6C91137CF16 /* Poker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Poker.swift; sourceTree = "<group>"; };
+		E15A924E506624370B418A7F /* ChatClaudeStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatClaudeStyle.swift; sourceTree = "<group>"; };
 		E1DA779938E07CE10645928A /* ChatCommandViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatCommandViews.swift; sourceTree = "<group>"; };
 		E229CF3EA3E5C8331E30BF2D /* ChatProcess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatProcess.swift; sourceTree = "<group>"; };
 		E2E1B2F8CCC4DBA9277E4269 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
@@ -699,6 +702,7 @@
 		EDDEBFA21588DEA184EEEF31 /* MobileOfficeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MobileOfficeView.swift; sourceTree = "<group>"; };
 		EE20CBCE09336DFA3CA28709 /* BatterySaver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BatterySaver.swift; sourceTree = "<group>"; };
 		EEB5D3C1C311E732214D3E5F /* ImagePlaygroundViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImagePlaygroundViews.swift; sourceTree = "<group>"; };
+		EF81FB580849AEF68C68DC48 /* ImageServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageServer.swift; sourceTree = "<group>"; };
 		EFF06CBC57D40F317FC649F6 /* AgentUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgentUpdater.swift; sourceTree = "<group>"; };
 		F014AF06A134892ED194BA0A /* OfficeCardTable.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OfficeCardTable.swift; sourceTree = "<group>"; };
 		F3CA9FD0CA60D6DFD0D58CB6 /* Schedules.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Schedules.swift; sourceTree = "<group>"; };
@@ -822,6 +826,7 @@
 				8A45A93DAF44DBBC83A60C50 /* ExecutableResolver.swift */,
 				23A3C12F03AEFEE7243BF5C8 /* FlowDiagram.swift */,
 				BD49B26FBE95D7FD23912D74 /* Git.swift */,
+				EF81FB580849AEF68C68DC48 /* ImageServer.swift */,
 				39ED136E5E7B3612035F8AB0 /* IntegratedTools.swift */,
 				3A74557C47C15953992E8937 /* JackLog.swift */,
 				CCABA0283CE71A5F4ED877AC /* JackRemoteProtocol.swift */,
@@ -1064,6 +1069,7 @@
 				A72B6A361E6A5F241AE366A9 /* BotModeView.swift */,
 				7B9FB35C647D86FB0641E5DF /* BotTable.swift */,
 				5019EA3818C709E8D20043A4 /* BrowserPicker.swift */,
+				E15A924E506624370B418A7F /* ChatClaudeStyle.swift */,
 				E1DA779938E07CE10645928A /* ChatCommandViews.swift */,
 				504E39FB7DA22A1B9933C4A5 /* ChatMessageRow.swift */,
 				C3D8A6CBC10C08DC5BE8F996 /* ChatModelPicker.swift */,
@@ -1513,6 +1519,7 @@
 				D943E8A182C0DC73F433DE78 /* BotModeView.swift in Sources */,
 				74C1314795ED7C8031F8A5D2 /* BotTable.swift in Sources */,
 				FDA0C86DE21F32B305B5F8F8 /* BrowserPicker.swift in Sources */,
+				19C75D48F4037387B7121B34 /* ChatClaudeStyle.swift in Sources */,
 				D9BC01980D4186E943774370 /* ChatCommandViews.swift in Sources */,
 				8D901B967A33198662F4A94B /* ChatMessageRow.swift in Sources */,
 				BF38477F58288B2D1279DF30 /* ChatModelPicker.swift in Sources */,
@@ -1683,6 +1690,7 @@
 				6EB861C0B842D3CECBD7F800 /* ExecutableResolver.swift in Sources */,
 				2B63503F337D59229C435107 /* FlowDiagram.swift in Sources */,
 				9E0D42BCAC6096551B207E07 /* Git.swift in Sources */,
+				BE9FACEECA8FF76328DCFD52 /* ImageServer.swift in Sources */,
 				ECD9FD900BC1F8DCEA52BD7C /* IntegratedTools.swift in Sources */,
 				CE4A748AA81B0389D7907972 /* JackLog.swift in Sources */,
 				DC0F7DC79D21E0C22DDD82F0 /* JackRemoteProtocol.swift in Sources */,

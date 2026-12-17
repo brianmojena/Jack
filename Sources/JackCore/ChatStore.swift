@@ -344,7 +344,7 @@ enum AntigravityTerminalError: LocalizedError {
     public var imageGenerationSupported = false
     /// Agents get `generate_image` when Image Playground works and the user has not turned it off.
     public var imageGenerationAvailable: Bool {
-        imageGenerationSupported && (preferences?.object(forKey: "imageGenerationEnabled") as? Bool ?? true)
+        (imageGenerationSupported || (!lightModeEnabled && ImageServer.selected() != nil)) && (preferences?.object(forKey: "imageGenerationEnabled") as? Bool ?? true)
     }
     /// Requests that left the list, kept until the agent that asked reads how they ended.
     private var endedImages: [String: ChatImageRequest] = [:]
@@ -1759,6 +1759,15 @@ enum AntigravityTerminalError: LocalizedError {
     }
 
     public func imageRequest(_ id: String) -> ChatImageRequest? { imageRequests.first { $0.id == id } }
+
+    /// Records an image another service already made. It never counts as pending, so Image Playground does not open for it:
+    /// a created image stays in the chat, anything else is only reported to the agent.
+    public func recordImage(_ request: ChatImageRequest, state: ChatImageRequest.State) -> ChatImageRequest {
+        var finished = request
+        finished.state = state
+        if case .saved = state { imageRequests.append(finished) } else { endedImages[finished.id] = finished }
+        return finished
+    }
 
     /// Records how a request ended. Created images stay in the chat until dismissed; the rest leave it.
     public func resolveImage(_ id: String, _ state: ChatImageRequest.State) {

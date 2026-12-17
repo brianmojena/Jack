@@ -31,6 +31,9 @@ private struct GeneralSettings: View {
     @AppStorage("imageGenerationEnabled") private var imageGenerationEnabled = true
     @AppStorage("transcriptMonospaced") private var transcriptMonospaced = false
     @AppStorage(TranscriptFont.key) private var transcriptFontSize = TranscriptFont.defaultSize
+    @AppStorage(TranscriptFont.styleKey) private var transcriptStyle = ""
+    @AppStorage(ClaudeStyle.sizeKey) private var claudeSize = ClaudeStyle.defaultSize
+    @AppStorage(ClaudeStyle.trackingKey) private var claudeTracking = ClaudeStyle.defaultTracking
     @AppStorage(InterfaceStyle.key) private var interfaceStyle = InterfaceStyle.basic
     @AppStorage(SimulatorSession.lightModeKey) private var simulatorLightMode = true
     @AppStorage(SimulatorSession.idleMinutesKey) private var simulatorIdleMinutes = 10
@@ -95,8 +98,34 @@ private struct GeneralSettings: View {
                     ForEach(InterfaceStyle.allCases.filter { !store.lightModeEnabled || $0.availableInLight }) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Toggle("Conversación con letra monoespaciada", isOn: $transcriptMonospaced)
                 if !store.lightModeEnabled {
+                    Picker("Estilo de la conversación", selection: $transcriptStyle) {
+                        Text("Jack").tag("")
+                        Text("Claude").tag(ClaudeStyle.value)
+                    }
+                    .pickerStyle(.segmented)
+                }
+                Toggle("Conversación con letra monoespaciada", isOn: $transcriptMonospaced)
+                    .disabled(!store.lightModeEnabled && transcriptStyle == ClaudeStyle.value)
+                if !store.lightModeEnabled, transcriptStyle == ClaudeStyle.value {
+                    LabeledContent("Tamaño de la letra (estilo Claude)") {
+                        HStack {
+                            Stepper(value: $claudeSize, in: ClaudeStyle.sizeRange, step: 0.5) {
+                                Text(String(format: "%.1f pt", claudeSize)).monospacedDigit()
+                            }
+                            Button("Restablecer") { claudeSize = ClaudeStyle.defaultSize }
+                                .disabled(claudeSize == ClaudeStyle.defaultSize)
+                        }
+                    }
+                    LabeledContent("Separación entre letras") {
+                        HStack {
+                            Slider(value: $claudeTracking, in: ClaudeStyle.trackingRange, step: 0.05).frame(width: 140)
+                            Text(String(format: "%.2f pt", claudeTracking)).monospacedDigit()
+                            Button("Restablecer") { claudeTracking = ClaudeStyle.defaultTracking }
+                                .disabled(claudeTracking == ClaudeStyle.defaultTracking)
+                        }
+                    }
+                } else if !store.lightModeEnabled {
                     LabeledContent("Tamaño de la letra") {
                         HStack {
                             Stepper(value: $transcriptFontSize, in: TranscriptFont.range, step: 1) {
@@ -321,6 +350,7 @@ private struct AgentExecutablesSettings: View {
             }
             if !store.lightModeEnabled {
                 LocalModelProfilesSection(store: store)
+                ImageServerSection(store: store)
                 RemoteBuildHostSection()
             }
             Section {
@@ -709,6 +739,60 @@ private struct RemoteBuildHostSection: View {
                 return process.terminationStatus == 0 ? "✓ " + text.replacingOccurrences(of: "\n", with: " · ") : "✗ " + (text.isEmpty ? "No se pudo conectar." : text)
             }.value
             status = output; testing = false
+        }
+    }
+}
+
+
+/// Where `generate_image` creates pictures: Image Playground, or your own server with an OpenAI-style images API
+/// (Flux on oMLX, for example). The picture appears in the chat when it is ready. Normal mode only.
+private struct ImageServerSection: View {
+    @ObservedObject var store: ChatStore
+    @AppStorage(ImageServer.backendKey) private var backend = ""
+    @State private var profile = ImageServer.profile()
+    @State private var key = ""
+    @State private var status = ""
+
+    var body: some View {
+        Section {
+            Picker("Generador de imágenes", selection: $backend) {
+                Text("Image Playground (Apple)").tag("")
+                Text("Mi servidor").tag(ImageServer.backendServer)
+            }
+            if backend == ImageServer.backendServer {
+                TextField("Modelo (opcional)", text: $profile.model, prompt: Text("Solo si el servidor lo pide"))
+                ForEach(profile.addresses.indices, id: \.self) { index in
+                    HStack {
+                        TextField(index == 0 ? "Dirección" : "Dirección \(index + 1)", text: $profile.addresses[index], prompt: Text("http://192.168.1.20:8000"))
+                        if profile.addresses.count > 1 {
+                            Button { profile.addresses.remove(at: index) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                        }
+                    }
+                }
+                Button("Añadir otra dirección del mismo servidor") { profile.addresses.append("") }.buttonStyle(.link)
+                SecureField("Clave de API (la misma para todas)", text: $key)
+                    .onAppear { key = LocalModelKeychain.key(for: ImageServer.profileID) ?? "" }
+                    .onChange(of: key) { _, value in LocalModelKeychain.setKey(value, for: ImageServer.profileID) }
+                HStack {
+                    Button("Probar") { test() }
+                    if !status.isEmpty { Text(status).font(.system(size: 11)).textSelection(.enabled) }
+                }
+            }
+        } header: {
+            HStack(spacing: 6) { Text("Imágenes"); BetaBadge() }
+        } footer: {
+            Text("Con tu servidor, los agentes crean la imagen sin ventana de por medio: la herramienta termina cuando la imagen está lista, el agente lo sabe y Jack la muestra en el chat. El servidor debe aceptar POST /v1/images/generations (prompt, size) y responder data[0].b64_json; con una imagen de referencia la edita. Los lados van de 256 a 1536. Image Playground sigue siendo el predeterminado.")
+                .font(.system(size: 11)).foregroundStyle(JackPalette.muted)
+        }
+        .onChange(of: profile) { _, value in ImageServer.save(value) }
+    }
+
+    private func test() {
+        status = "Probando…"
+        Task {
+            var results: [String] = []
+            for url in profile.urls { results.append((await LocalModelEndpoint.reachable(url) ? "✓ " : "✗ ") + url) }
+            status = results.isEmpty ? "Falta una dirección válida." : results.joined(separator: "   ")
         }
     }
 }

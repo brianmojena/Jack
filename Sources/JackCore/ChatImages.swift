@@ -86,7 +86,7 @@ public struct ChatImageRequest: Identifiable, Equatable {
         case .pending:
             return ("The user has not created the image yet.", true)
         case .saved(let path, let width, let height):
-            return ("Saved the image to \(path) (\(width)×\(height)). Look at it before using it; if it does not fit, call generate_image again with a better prompt.", false)
+            return ("The image is ready and already shown in the chat. Saved to \(path) (\(width)×\(height)). Look at it before using it; if it does not fit, call generate_image again with a better prompt.", false)
         case .cancelled:
             return ("Image Playground closed without an image. It refuses some prompts (real people, brands, violence, text…) and the user may not have liked the results. Write a different, simpler prompt that describes only what is visible and call generate_image again; after three failed attempts, tell the user instead.", true)
         case .declined:
